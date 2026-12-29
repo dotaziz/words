@@ -1,6 +1,6 @@
 # Words
 
-A small English dictionary for Linux, macOS and Windows. Select a word in any app, press a hotkey, and its meaning opens in a small window.
+A small English dictionary for Linux, macOS and Windows. Select a word in any app, press a hotkey, and its meaning appears as a notification. On Linux, click it to open the full entry.
 
 - **Under 1 MB to download**
 - **Works online straight away**, using dictionaryapi.dev and Wikipedia

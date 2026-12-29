@@ -80,7 +80,7 @@ cat >"$SERVICE/Contents/document.wflow" <<'EOF'
       <key>COMMAND_STRING</key><string>export LC_ALL=en_US.UTF-8
 word=$(tr '\n\t' '  ')
 word=${word:0:60}
-"$HOME/Applications/Words.app/Contents/MacOS/Words" --window-width=500 --window-height=620 "--lookup-word=$word" &gt;/dev/null 2&gt;&amp;1 &amp;</string>
+"$HOME/Applications/Words.app/Contents/MacOS/Words" --window-width=500 --window-height=620 --window-hidden=true "--lookup-word=$word" &gt;/dev/null 2&gt;&amp;1 &amp;</string>
       <key>CheckedForUserDefaultShell</key><true/>
       <key>inputMethod</key><integer>0</integer>
       <key>shell</key><string>/bin/bash</string>

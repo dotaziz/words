@@ -187,6 +187,69 @@ async function readSelection() {
 	return cleanSelection(await Neutralino.clipboard.readText());
 }
 
+const shellQuote = (text) => `'${text.replaceAll("'", "'\\''")}'`;
+
+/** One line per part of speech, short enough for a notification. */
+function summarize(entry) {
+	return entry.meanings
+		.filter((m) => m.definitions?.length)
+		.slice(0, 3)
+		.map((m) => {
+			const text = m.definitions[0].definition;
+			const short = text.length > 140 ? `${text.slice(0, 137).trimEnd()}...` : text;
+			return `${m.partOfSpeech}: ${short}`;
+		})
+		.join("\n");
+}
+
+/** Show a notification. Resolves to true if the user clicked it (Linux only). */
+async function notify(title, body) {
+	if (NL_OS === "Linux") {
+		// The body is markup, so escape it; "--" stops text that starts with a dash.
+		const run = await Neutralino.os.execCommand(
+			`timeout 60 notify-send --app-name=Words --icon=words --transient --action=default=Open -- ${shellQuote(title)} ${shellQuote(escapeHtml(body))}`,
+		);
+		if (run.exitCode !== 0 && run.exitCode !== 124) throw new Error(run.stdErr);
+		return run.stdOut.trim() === "default";
+	}
+	if (NL_OS === "Darwin") {
+		const run = await Neutralino.os.execCommand(
+			`osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' -- ${shellQuote(title)} ${shellQuote(body)}`,
+		);
+		if (run.exitCode !== 0) throw new Error(run.stdErr);
+		return false;
+	}
+	const plain = (text) => text.replace(/["'`$]/g, "\u2019");
+	await Neutralino.os.showNotification(plain(title), plain(body));
+	return false;
+}
+
+/** The hotkey starts the app hidden: notify, and open the window only on a click. */
+async function notifyLookup(word) {
+	let open = false;
+	try {
+		if (!word) {
+			await notify("Words", "Select a word first, then press the hotkey.");
+		} else {
+			const entry = (await queryWord(word)) || (await queryOnlineDictionary(word));
+			if (entry) await saveToHistory(word);
+			const phonetic = entry?.phonetics?.find((p) => p.text)?.text;
+			const title = entry
+				? [entry.display || entry.word, phonetic].filter(Boolean).join("  ")
+				: word;
+			open = await notify(title, entry ? summarize(entry) : "No definition found.");
+		}
+	} catch (err) {
+		console.error("Notification error:", err);
+		open = Boolean(word); // still show the answer if notifications do not work
+	}
+	if (!open) return Neutralino.app.exit();
+	search.value = word;
+	await Neutralino.window.show();
+	await Neutralino.window.focus();
+	performSearch();
+}
+
 // Setup system tray
 let trayReady = false;
 async function setupTray() {
@@ -1360,9 +1423,7 @@ async function initializeApp() {
 	});
 	updateRecentSearches();
 	if (isPopup) {
-		search.value = cleanSelection(lookupArg.slice(LOOKUP_ARG.length));
-		if (search.value) performSearch();
-		else showToast("Select a word first");
+		await notifyLookup(cleanSelection(lookupArg.slice(LOOKUP_ARG.length)));
 	}
 }
 

@@ -71,7 +71,7 @@ if ($before) { [Windows.Forms.Clipboard]::SetText($before) }
 if (-not $word) { $word = $before }
 $word = ($word -replace '["\\\s]+', ' ').Trim()
 if ($word.Length -gt 60) { $word = $word.Substring(0, 60) }
-Start-Process "$PSScriptRoot\words.exe" -WorkingDirectory $PSScriptRoot -ArgumentList "--load-dir-res --path=. --window-width=500 --window-height=620 `"--lookup-word=$word`""
+Start-Process "$PSScriptRoot\words.exe" -WorkingDirectory $PSScriptRoot -ArgumentList "--load-dir-res --path=. --window-width=500 --window-height=620 --window-hidden=true `"--lookup-word=$word`""
 '@ | Set-Content "$App\lookup.ps1" -Encoding UTF8
 # Starting through wscript keeps a console window from appearing and taking the selection away.
 @'

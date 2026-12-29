@@ -51,20 +51,22 @@ install_packages() {
   local missing=() libs
   libs=$(PATH="$PATH:/sbin:/usr/sbin" ldconfig -p)
   have curl || missing+=(curl)
+  have notify-send || missing+=(notify)
   grep -q 'libwebkit2gtk-4\.[01]\.so' <<<"$libs" || missing+=(webkit)
   grep -q 'libayatana-appindicator3\.so' <<<"$libs" || missing+=(tray)
   if [ -n "${WAYLAND_DISPLAY:-}" ]; then have wl-paste || missing+=(wl-clipboard)
   else have xclip || missing+=(xclip); fi
   [ ${#missing[@]} -eq 0 ] && return
 
-  local cmd webkit tray
+  local cmd webkit tray notify=libnotify
   if have dnf; then cmd="dnf install -y" webkit=webkit2gtk4.1 tray=libayatana-appindicator-gtk3
-  elif have apt-get; then cmd="apt-get install -y" webkit=libwebkit2gtk-4.1-0 tray=libayatana-appindicator3-1
+  elif have apt-get; then cmd="apt-get install -y" webkit=libwebkit2gtk-4.1-0 tray=libayatana-appindicator3-1 notify=libnotify-bin
   elif have pacman; then cmd="pacman -S --needed --noconfirm" webkit=webkit2gtk-4.1 tray=libayatana-appindicator
-  elif have zypper; then cmd="zypper --non-interactive install" webkit=libwebkit2gtk-4_1-0 tray=libayatana-appindicator3-1
+  elif have zypper; then cmd="zypper --non-interactive install" webkit=libwebkit2gtk-4_1-0 tray=libayatana-appindicator3-1 notify=libnotify-tools
   else say "Please install these yourself, then run this again: ${missing[*]}"; exit 1; fi
   local packages=("${missing[@]/#webkit/$webkit}")
   packages=("${packages[@]/#tray/$tray}")
+  packages=("${packages[@]/#notify/$notify}")
   say "Installing: ${packages[*]} (your password may be needed)"
   # shellcheck disable=SC2086
   if [ "$(id -u)" = 0 ]; then $cmd "${packages[@]}"; else sudo $cmd "${packages[@]}"; fi
@@ -104,11 +106,11 @@ cd "$APP" && exec ./words --load-dir-res --path=. "\$@"
 EOF
   cat >"$BIN/words-lookup" <<EOF
 #!/usr/bin/env bash
-# Look up the selected text in a small window.
+# Look up the selected text and show its meaning in a notification.
 word=\$(timeout 2 wl-paste --primary --no-newline 2>/dev/null || timeout 2 xclip -o -selection primary 2>/dev/null || true)
 word=\${word//[\$'\n\t']/ }
 word=\${word:0:60}
-exec "$BIN/words" --window-width=500 --window-height=620 "--lookup-word=\$word"
+exec "$BIN/words" --window-width=500 --window-height=620 --window-hidden=true "--lookup-word=\$word"
 EOF
   chmod +x "$BIN/words" "$BIN/words-lookup"
   cat >"$DESKTOP" <<EOF
