@@ -15,7 +15,9 @@
     </button>
 
     <div class="search-box">
-      <input type="text" autofocus spellcheck="true" class="search-input" placeholder="Look up a word" aria-label="Look up a word" />
+      <input type="text" autofocus autocomplete="off" spellcheck="false" class="search-input" placeholder="Look up a word" aria-label="Look up a word"
+        role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="suggestions" />
+      <ul id="suggestions" role="listbox" aria-label="Suggestions" hidden></ul>
       <img src="assets/icons/search.svg" width="25px" height="25px" class="search-icon" />
     </div>
 
@@ -149,17 +151,24 @@
 
   <!-- Results Container -->
   <div class="results-wrapper">
-    <div class="container"></div>
-    <div class="message">
-      <img src="assets/icons/icon.svg" id="info" alt="" draggable="false" height="88" width="88" />
-      <img src="assets/icons/search.svg" id="not-found" alt="" hidden draggable="false" height="64" width="64" />
-      <div>Look up any English word.</div>
-      <nav id="recent-searches" aria-label="Recent searches"></nav>
-      <section id="offline-setup" hidden>
+    <section id="start">
+      <h1>Select <span class="marked">any word</span> in any app</h1>
+      <p>Then press <span id="hotkey"></span> to see what it means.</p>
+      <div id="offline-setup" hidden>
         <p id="offline-status" role="status"></p>
         <button id="offline-download" class="primary-btn">Download offline dictionary (48 MB)</button>
-      </section>
-    </div>
+      </div>
+      <div id="recent" hidden>
+        <h2>Recent words</h2>
+        <div id="recent-searches"></div>
+      </div>
+    </section>
+    <section id="missing" hidden>
+      <h1 id="missing-title"></h1>
+      <p id="missing-help"></p>
+      <div id="missing-words"></div>
+    </section>
+    <div class="container"></div>
   </div>
 
   <!-- Neutralino.js -->

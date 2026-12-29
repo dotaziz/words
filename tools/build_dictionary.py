@@ -10,12 +10,14 @@ Input: https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl
 File layout (integers are little-endian):
   8 bytes   magic "WORDSDB1"
   4 bytes   length of the packed index
-  n bytes   index: raw-deflated JSON {meta, first: [first key of each block], size: [packed bytes]}
+  n bytes   index: raw-deflated JSON {meta, first: [first key of each block], size: [packed bytes],
+            common: the most common words, best first, one per line, for suggestions}
   ...       blocks: raw-deflated JSON [[key, value], ...] sorted by key in UTF-16 order
 
 A value is an entry [display, ipa, [[part of speech, [[definition, example, synonyms, antonyms]]]], base]
 with empty trailing fields dropped, or a string: the headword that an inflected form belongs to.
-"base" is set when one part of speech only says "plural of ..." or similar; it is that headword.
+"base" is set when one part of speech only says "plural of ...", "misspelling of ..." or similar;
+it is that headword.
 """
 
 import argparse
@@ -32,6 +34,8 @@ from concurrent.futures import ProcessPoolExecutor
 from itertools import groupby, islice
 
 BLOCK = 64 * 1024
+COMMON = 60_000
+NOT_SUGGESTED = {"vulgar", "offensive", "derogatory", "slur", "ethnic", "obsolete", "archaic", "misspelling"}
 MAGIC = b"WORDSDB1"
 POS = {"adj": "adjective", "adv": "adverb", "name": "proper noun", "intj": "interjection",
        "prep": "preposition", "conj": "conjunction", "pron": "pronoun", "det": "determiner",
@@ -84,7 +88,8 @@ def convert(e):
              names(s.get("synonyms")), names(s.get("antonyms"))]
         if d not in defs:
             defs.append(d)
-        bases.append(next((key_of(b["word"]) for b in s.get("form_of", []) if b.get("word")), ""))
+        bases.append(next((key_of(b["word"]) for b in s.get("form_of", []) + s.get("alt_of", [])
+                           if b.get("word")), ""))
     if not defs:
         return None
     for i, kind in ((2, "synonyms"), (3, "antonyms")):  # lists tied to no single sense
@@ -93,18 +98,30 @@ def convert(e):
     ipa = next((s["ipa"] for s in e.get("sounds", []) if s.get("ipa")), "")
     pos = e.get("pos", "")
     forms = {key_of(f["form"]) for f in e.get("forms", [])
-             if f.get("form", "-") != "-" and " " not in f["form"]
+             if f.get("form", "-").strip() not in ("", "-") and " " not in f["form"]
              and not SKIP_FORMS & set(f.get("tags", []))}
     return e["word"], ipa, POS.get(pos, pos), [trim(d) for d in defs], forms, bases[0] if all(bases) else ""
+
+
+def commonness(e):
+    """Wiktionary has no word frequencies, but common words have far more translations and senses."""
+    senses = e.get("senses", [])
+    if not senses or NOT_SUGGESTED & set(senses[0].get("tags", [])) or any(
+            "slur" in s.get("tags", []) for s in senses) or all(s.get("form_of") for s in senses):
+        return 0
+    translations = len(e.get("translations", [])) + sum(len(s.get("translations", [])) for s in senses)
+    return translations + 3 * len(senses) + 2 * len(e.get("derived", [])) ** 0.5
 
 
 def parse(batch):
     entries, forms = [], []
     for line in batch:
-        if line.strip() and (r := convert(json.loads(line))):
+        if line.strip() and (r := convert(e := json.loads(line))):
             word, ipa, pos, defs, fs, base = r
             k = key_of(word)
-            entries.append((k, word, ipa, pos, dumps(defs), base if base != k else ""))
+            if not k:
+                continue  # a few entries are titled with only a space character
+            entries.append((k, word, ipa, pos, dumps(defs), base if base != k else "", commonness(e)))
             forms += [(f, k) for f in fs if f != k]
     return entries, forms
 
@@ -135,9 +152,9 @@ def bounded(pool, fn, items, depth):
         yield f.result()
 
 
-def merged(db, count):
+def merged(db, count, scores):
     """Yield (key, json) in key order, one entry per key."""
-    rows = db.execute("SELECT k, word, ipa, pos, defs, lemma, base FROM t ORDER BY ord, lemma IS NOT NULL, id")
+    rows = db.execute("SELECT k, word, ipa, pos, defs, lemma, base, score FROM t ORDER BY ord, lemma IS NOT NULL, id")
     for k, group in groupby(rows, key=lambda r: r[0]):
         group = list(group)
         real = [r for r in group if r[5] is None]
@@ -147,11 +164,13 @@ def merged(db, count):
             continue
         count["words"] += 1
         meanings = {}
-        for _, _, _, pos, defs, _, _ in real:
+        for _, _, _, pos, defs, *_ in real:
             into = meanings.setdefault(pos, [])
             into += [d for d in json.loads(defs) if d not in into]
         count["definitions"] += sum(map(len, meanings.values()))
         ipa = next((r[2] for r in real if r[2]), "")
+        if k[0].isalnum() and "\n" not in real[0][1]:
+            scores.append((sum(r[7] for r in real), real[0][1]))
         base = next((r[6] for r in real if r[6]), "")
         yield k, dumps([k, trim([real[0][1], ipa, [[p, d] for p, d in meanings.items()], base])])
 
@@ -173,20 +192,20 @@ def main():
             ProcessPoolExecutor(workers) as pool:
         db = sqlite3.connect(f"{tmp}/t.db")
         db.executescript("PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF; PRAGMA temp_store=FILE;"
-                         "CREATE TABLE t(id INTEGER PRIMARY KEY, ord BLOB, k, word, ipa, pos, defs, base, lemma);")
+                         "CREATE TABLE t(id INTEGER PRIMARY KEY, ord BLOB, k, word, ipa, pos, defs, base, score, lemma);")
         order = lambda k: k.encode("utf-16-be", "surrogatepass")
-        add = "INSERT INTO t(ord, k, word, ipa, pos, defs, base, lemma) VALUES(?,?,?,?,?,?,?,?)"
+        add = "INSERT INTO t(ord, k, word, ipa, pos, defs, base, score, lemma) VALUES(?,?,?,?,?,?,?,?,?)"
         for entries, forms in bounded(pool, parse, batches(src, 1000), workers * 3):
             db.executemany(add, ((order(e[0]), *e, None) for e in entries))
-            db.executemany(add, ((order(f), f, None, None, None, None, None, k) for f, k in forms))
+            db.executemany(add, ((order(f), f, None, None, None, None, None, None, k) for f, k in forms))
         db.execute("CREATE INDEX i ON t(ord)")
         db.commit()
 
-        first = []
+        first, scores = [], []
 
         def blocks():
             cur, size = [], 0
-            for k, s in merged(db, count):
+            for k, s in merged(db, count, scores):
                 if not cur:
                     first.append(k)
                 cur.append(s)
@@ -203,7 +222,9 @@ def main():
                 sizes.append(f.write(b))
         db.close()
         meta = {**count, "source": "English Wiktionary via kaikki.org", "license": "CC BY-SA 4.0"}
-        index = deflate(dumps({"meta": meta, "first": first, "size": sizes}).encode())
+        scores = sorted((s for s in scores if s[0] > 0), key=lambda s: (-s[0], s[1]))[:COMMON]
+        common = "\n".join(word for _, word in scores)
+        index = deflate(dumps({"meta": meta, "first": first, "size": sizes, "common": common}).encode())
         with open(a.out, "xb") as out, open(f"{tmp}/blocks", "rb") as f:
             out.write(MAGIC + struct.pack("<I", len(index)) + index)
             while chunk := f.read(1 << 20):

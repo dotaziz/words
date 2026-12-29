@@ -8,6 +8,7 @@
 	--accent: #1d5be0;
 	--mark: #ffc93c;
 	--on-mark: #16233f;
+	--handle: #2468f2;
 }
 
 body.dark-mode {
@@ -18,6 +19,7 @@ body.dark-mode {
 	--text: #e9edf5;
 	--muted: #a3adbf;
 	--accent: #84abff;
+	--handle: #5b8dff;
 }
 
 * {
@@ -89,8 +91,7 @@ header > button:hover {
 	background: var(--panel);
 }
 
-body.dark-mode header img,
-body.dark-mode #not-found {
+body.dark-mode header img {
 	filter: brightness(0) invert(1);
 }
 
@@ -188,8 +189,12 @@ body.dark-mode #not-found {
 .source-tabs {
 	display: flex;
 	gap: 20px;
+	position: sticky;
+	top: 60px;
+	z-index: 5;
 	padding: 0 20px;
 	border-bottom: 1px solid var(--line);
+	background: var(--bg);
 }
 
 .source-tab {
@@ -210,52 +215,166 @@ body.dark-mode #not-found {
 	font-weight: 600;
 }
 
-/* Start and empty screens */
-.message {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	gap: 14px;
-	padding: 44px 28px 28px;
-	text-align: center;
+/* Start and "not found" screens */
+#start,
+#missing {
+	padding: 32px 20px 24px;
 }
 
-.message > div {
-	font-size: 17px;
+#start h1,
+#missing h1 {
+	margin: 0;
+	font-size: 25px;
+	line-height: 1.5;
+	font-weight: 700;
 }
 
-#recent-searches {
+#start h2 {
+	margin: 0 0 4px;
+	color: var(--muted);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+#start p,
+#missing p {
+	margin: 10px 0 0;
+	color: var(--muted);
+}
+
+kbd {
+	display: inline-block;
+	margin: 0 2px;
+	padding: 1px 8px 2px;
+	border: 1px solid var(--line);
+	border-bottom-width: 3px;
+	border-radius: 6px;
+	background: var(--panel);
+	color: var(--text);
+	font: 600 13px/1.5 inherit;
+	font-family: inherit;
+}
+
+/* A word marked like selected text on a phone, as in the logo. */
+.marked,
+.word-title-display {
+	position: relative;
+	background: var(--mark);
+	color: var(--on-mark);
+}
+
+.marked {
+	margin: 0 5px;
+	padding: 1px 5px 3px;
+}
+
+.marked::before,
+.marked::after,
+.word-title-display::before,
+.word-title-display::after {
+	content: "";
+	position: absolute;
+	width: 10px;
+	height: calc(100% + 7px);
+	background:
+		radial-gradient(circle 5px at 5px 5px, var(--handle) 95%, transparent) top / 10px 10px no-repeat,
+		linear-gradient(var(--handle), var(--handle)) center / 3px 100% no-repeat;
+}
+
+.marked::before,
+.word-title-display::before {
+	left: -5px;
+	top: -7px;
+}
+
+.marked::after,
+.word-title-display::after {
+	right: -5px;
+	top: 0;
+	transform: rotate(180deg);
+}
+
+#recent {
+	margin-top: 28px;
+}
+
+.recent-word {
+	display: block;
+	width: calc(100% + 20px);
+	margin: 0 -10px;
+	padding: 7px 10px;
+	border-radius: 6px;
+	text-align: left;
+}
+
+.recent-word:hover {
+	background: var(--panel);
+}
+
+#missing-words {
 	display: flex;
 	flex-wrap: wrap;
-	justify-content: center;
 	gap: 8px;
+	margin-top: 14px;
 }
 
-#recent-searches:empty {
-	display: none;
-}
-
-.recent-chip {
-	padding: 4px 12px;
+.word-chip {
+	padding: 6px 14px;
 	border: 1px solid var(--line);
+	border-radius: 8px;
+	background: var(--panel);
+	font-weight: 600;
+}
+
+.word-chip:hover {
+	border-color: var(--accent);
+}
+
+/* Suggestions */
+#suggestions {
+	position: absolute;
+	top: 46px;
+	left: 0;
+	right: 0;
+	margin: 0;
+	padding: 6px;
+	border: 1px solid var(--line);
+	border-radius: 10px;
+	background: var(--bg);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+	list-style: none;
+}
+
+#suggestions li {
+	padding: 6px 10px 6px 34px;
 	border-radius: 6px;
-	font-size: 14px;
+	color: var(--muted);
 	cursor: pointer;
 }
 
-.recent-chip:hover {
+#suggestions b {
+	color: var(--text);
+	font-weight: 600;
+}
+
+#suggestions li:hover,
+#suggestions li[aria-selected="true"] {
 	background: var(--panel);
+}
+
+#suggestions li[aria-selected="true"] {
+	box-shadow: inset 3px 0 var(--mark);
 }
 
 #offline-setup {
 	width: 100%;
-	margin-top: 8px;
+	margin-top: 24px;
 	padding: 16px;
 	border-radius: 10px;
 	background: var(--panel);
 }
 
-#offline-setup p {
+#start #offline-setup p {
 	margin: 0 0 12px;
 	color: var(--muted);
 	font-size: 14px;
@@ -298,13 +417,10 @@ body.dark-mode #not-found {
 	gap: 12px;
 }
 
-/* The looked-up word is marked like selected text, as in the logo. */
 .word-title-display {
-	margin: 0;
+	margin: 7px 0 7px 5px;
 	min-width: 0;
 	padding: 0 10px 2px;
-	background: var(--mark);
-	color: var(--on-mark);
 	font-size: 26px;
 	line-height: 1.3;
 	font-weight: 700;

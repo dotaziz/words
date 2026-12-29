@@ -35,7 +35,7 @@ const escapeHtml = (text) =>
 
 const DICTIONARY = {
 	url: "https://github.com/dotaziz/words/releases/download/dictionary-v1/english.words",
-	bytes: 47692695,
+	bytes: 48443543,
 };
 
 let offline = null; // the open dictionary, or null until it is downloaded
@@ -224,6 +224,11 @@ async function notify(title, body) {
 	return false;
 }
 
+function notFoundText(word) {
+	const similar = offline?.similar(word) ?? [];
+	return similar.length ? `Not found. Did you mean ${similar.join(", ")}?` : "No definition found.";
+}
+
 /** The hotkey starts the app hidden: notify, and open the window only on a click. */
 async function notifyLookup(word) {
 	let open = false;
@@ -237,7 +242,7 @@ async function notifyLookup(word) {
 			const title = entry
 				? [entry.display || entry.word, phonetic].filter(Boolean).join("  ")
 				: word;
-			open = await notify(title, entry ? summarize(entry) : "No definition found.");
+			open = await notify(title, entry ? summarize(entry) : notFoundText(word));
 		}
 	} catch (err) {
 		console.error("Notification error:", err);
@@ -595,34 +600,105 @@ async function randomWord() {
 
 // ========== Recent Searches ==========
 
-async function updateRecentSearches() {
-	// Check if DOM element exists
-	if (!recentSearchesEl) {
-		console.warn("Recent searches element not found in DOM");
-		return;
-	}
-
-	const history = await getHistory();
-	const recent = history.slice(-5).reverse();
-
-	if (recent.length === 0) {
-		recentSearchesEl.innerHTML = "";
-		return;
-	}
-
-	recentSearchesEl.innerHTML = recent
-		.map(
-			(h) => `<span class="recent-chip" data-word="${escapeHtml(h.word)}">${escapeHtml(h.word)}</span>`,
-		)
-		.join("");
-
-	recentSearchesEl.querySelectorAll(".recent-chip").forEach((chip) => {
-		chip.addEventListener("click", () => {
-			search.value = chip.dataset.word;
-			performSearch();
-		});
+function wordButton(word, className) {
+	const button = document.createElement("button");
+	button.className = className;
+	button.textContent = word;
+	button.addEventListener("click", () => {
+		search.value = word;
+		performSearch();
 	});
+	return button;
 }
+
+async function updateRecentSearches() {
+	const recent = (await getHistory()).slice(-5).reverse();
+	document.getElementById("recent").hidden = recent.length === 0;
+	recentSearchesEl.replaceChildren(...recent.map((h) => wordButton(h.word, "recent-word")));
+}
+
+// ========== Start and "Not Found" Screens ==========
+
+/** Show "start", "missing", or neither (null) while there are results. */
+function showScreen(name) {
+	document.getElementById("start").hidden = name !== "start";
+	document.getElementById("missing").hidden = name !== "missing";
+}
+
+function showMissing(word) {
+	const similar = offline?.similar(word) ?? [];
+	document.getElementById("missing-title").textContent = `"${word}" was not found`;
+	document.getElementById("missing-help").textContent = similar.length
+		? "Did you mean one of these?"
+		: "Check the spelling, or check your internet connection.";
+	document
+		.getElementById("missing-words")
+		.replaceChildren(...similar.map((w) => wordButton(w, "word-chip")));
+	showScreen("missing");
+}
+
+// ========== Suggestions ==========
+
+const suggestionsEl = document.getElementById("suggestions");
+let typed = ""; // what the reader typed, before choosing with the arrow keys
+let suggestCount = 0;
+
+function closeSuggestions() {
+	suggestCount++;
+	suggestionsEl.hidden = true;
+	search.setAttribute("aria-expanded", "false");
+	search.removeAttribute("aria-activedescendant");
+}
+
+async function updateSuggestions() {
+	const current = ++suggestCount;
+	typed = search.value;
+	if (!offline || !typed.trim()) return closeSuggestions();
+	let words = [];
+	try {
+		words = await offline.suggest(typed);
+	} catch (err) {
+		console.error("Suggestion error:", err);
+	}
+	if (current !== suggestCount) return; // a newer key press or a search came first
+	if (!words.length) return closeSuggestions();
+	const length = typed.trimStart().length;
+	suggestionsEl.replaceChildren(
+		...words.map((word, i) => {
+			const li = document.createElement("li");
+			li.id = `suggestion-${i}`;
+			li.role = "option";
+			li.dataset.word = word;
+			const rest = document.createElement("b");
+			rest.textContent = word.slice(length);
+			li.append(word.slice(0, length), rest);
+			return li;
+		}),
+	);
+	suggestionsEl.hidden = false;
+	search.setAttribute("aria-expanded", "true");
+	search.removeAttribute("aria-activedescendant");
+}
+
+function moveSuggestion(step) {
+	const items = [...suggestionsEl.children];
+	const now = items.findIndex((li) => li.getAttribute("aria-selected") === "true");
+	// One extra stop, -1, returns to the typed text.
+	const next = ((now + 1 + step + items.length + 1) % (items.length + 1)) - 1;
+	items.forEach((li, i) => li.setAttribute("aria-selected", String(i === next)));
+	search.value = next < 0 ? typed : items[next].dataset.word;
+	if (next < 0) search.removeAttribute("aria-activedescendant");
+	else search.setAttribute("aria-activedescendant", items[next].id);
+}
+
+// mousedown, because the box losing focus would close the list before a click arrives
+suggestionsEl.addEventListener("mousedown", (e) => {
+	const li = e.target.closest("li");
+	if (!li) return;
+	e.preventDefault();
+	search.value = li.dataset.word;
+	performSearch();
+});
 
 // ========== Side Panel ==========
 
@@ -1188,8 +1264,8 @@ async function performSearch() {
 	const word = search.value.trim();
 	if (!word) return;
 	const current = ++searchCount;
-	const message = document.querySelector(".message");
-	message.style.display = "none";
+	closeSuggestions();
+	showScreen(null);
 
 	const place = {};
 	container.replaceChildren(
@@ -1204,11 +1280,10 @@ async function performSearch() {
 	container.appendChild(loading);
 	window.scrollTo(0, 0);
 
-	await saveToHistory(word);
 	const wants = (source) => currentSource === "all" || currentSource === source;
-	let found = false;
+	const found = new Set();
 	const show = (name, result) => {
-		found = true;
+		found.add(name);
 		place[name].appendChild(result);
 	};
 
@@ -1228,12 +1303,11 @@ async function performSearch() {
 	await Promise.allSettled(tasks);
 	loading.remove();
 
-	if (!found && current === searchCount) {
-		message.style.display = "flex";
-		document.querySelector("#info").hidden = true;
-		document.querySelector("#not-found").hidden = false;
-		document.querySelector(".message > div").textContent = `Nothing found for "${word}". Check the spelling or your internet.`;
-	}
+	if (current !== searchCount) return;
+	if (found.size) await saveToHistory(word);
+	// Wikipedia forgives misspellings, so still offer the right word above its result.
+	const onlyWikipedia = currentSource === "all" && found.size === 1 && found.has("wikipedia");
+	if (!found.size || (onlyWikipedia && offline?.similar(word).length)) showMissing(word);
 }
 
 // ========== Event Listeners ==========
@@ -1287,19 +1361,29 @@ menu.querySelectorAll(".menu-item").forEach((item) => {
 });
 
 search.addEventListener("input", () => {
-	if (search.value.length === 0) {
+	if (!search.value) {
+		searchCount++; // drop results still on their way
+		container.replaceChildren();
 		updateRecentSearches();
-		container.innerHTML = "";
-		document.querySelector(".message").style.display = "flex";
-		document.querySelector("#info").hidden = false;
-		document.querySelector("#not-found").hidden = true;
-		document.querySelector(".message > div").textContent =
-			"Look up any English word.";
+		showScreen("start");
 	}
+	updateSuggestions();
 });
+search.addEventListener("blur", closeSuggestions);
+search.addEventListener("focus", () => search.select());
 
-search.addEventListener("keypress", (e) => {
-	if (e.key === "Enter") performSearch();
+search.addEventListener("keydown", (e) => {
+	const open = !suggestionsEl.hidden;
+	if (e.key === "Enter") {
+		performSearch();
+	} else if (open && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+		e.preventDefault();
+		moveSuggestion(e.key === "ArrowDown" ? 1 : -1);
+	} else if (open && e.key === "Escape") {
+		e.stopPropagation(); // close only the list, not the window
+		search.value = typed;
+		closeSuggestions();
+	}
 });
 
 // Keyboard shortcuts
@@ -1347,6 +1431,13 @@ async function initializeApp() {
 		console.error("Offline dictionary error:", err);
 		showOfflineState();
 	});
+	document.getElementById("hotkey").replaceChildren(
+		...(NL_OS === "Darwin" ? ["Control", "Option", "W"] : ["Ctrl", "Alt", "W"]).map((key) => {
+			const kbd = document.createElement("kbd");
+			kbd.textContent = key;
+			return kbd;
+		}),
+	);
 	updateRecentSearches();
 	if (isPopup) {
 		await notifyLookup(cleanSelection(lookupArg.slice(LOOKUP_ARG.length)));

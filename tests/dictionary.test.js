@@ -31,10 +31,12 @@ function build() {
 		entry("don't", "verb", [{ glosses: ["Do not."] }]),
 		entry("𝒜", "character", [{ glosses: ["A script letter."] }]),
 		entry("ﬀ", "character", [{ glosses: ["A ligature."] }]),
-		entry("mouse", "noun", [{ glosses: ["A small rodent."] }]),
+		entry("mouse", "noun", [{ glosses: ["A small rodent."] }], { translations: Array(9).fill({ word: "akura" }) }),
 		entry("mice", "noun", [{ glosses: ["plural of mouse"], form_of: [{ word: "mouse" }] }]),
 		entry("mice", "verb", [{ glosses: ["To idle."] }]),
+		entry("mosue", "noun", [{ glosses: ["Misspelling of mouse."], alt_of: [{ word: "mouse" }] }]),
 		entry("empty", "noun", [{}]),
+		entry("\u3000", "symbol", [{ glosses: ["A blank title."] }]),
 	];
 	for (let i = 0; i < 4000; i++) rows.push(entry(`word${i}`, "noun", [{ glosses: [`Meaning ${i} ${"x".repeat(40)}`] }]));
 	const src = path.join(dir, "in.jsonl.gz");
@@ -56,12 +58,20 @@ test("a built file answers lookups", async () => {
 	assert.equal((await d.lookup("running")).word, "run");
 	const mice = await d.lookup("mice");
 	assert.deepEqual(mice.meanings.map((m) => [m.partOfSpeech, m.definitions[0].definition]), [["noun", "plural of mouse"], ["verb", "To idle."], ["mouse: noun", "A small rodent."]]);
+	assert.equal((await d.lookup("mosue")).meanings[1].partOfSpeech, "mouse: noun");
 	assert.equal((await d.lookup("accra")).display, "Accra");
 	assert.equal((await d.lookup("don’t")).word, "don't");
 	assert.ok(await d.lookup("𝒜"));
 	assert.ok(await d.lookup("ﬀ"));
 	for (let i = 0; i < 4000; i += 7) assert.match((await d.lookup(`word${i}`)).meanings[0].definitions[0].definition, new RegExp(`^Meaning ${i} `));
 	for (const w of ["", "empty", "word4000", "zzz", "\uffff"]) assert.equal(await d.lookup(w), null);
+	assert.deepEqual(await d.suggest("m"), ["mouse", "mice"]);
+	assert.deepEqual((await d.suggest("WORD12", 3)).length, 3);
+	assert.ok((await d.suggest("word399", 20)).every((w) => w.startsWith("word399")));
+	assert.deepEqual(await d.suggest("  "), []);
+	assert.deepEqual(d.similar("muose"), ["mouse"]);
+	assert.deepEqual(d.similar("acra"), ["Accra"]);
+	assert.deepEqual(d.similar("zzzzzz"), []);
 	assert.ok((await d.random()).meanings.length);
 });
 
@@ -80,6 +90,12 @@ test("the real dictionary covers everyday words quickly", { skip: !process.env.W
 		const r = await d.lookup(w);
 		assert.ok(r?.meanings[0]?.definitions[0]?.definition, w);
 	}
+	assert.ok((await d.lookup("recieve")).meanings.some((m) => m.partOfSpeech === "receive: verb"));
+	assert.equal(d.similar("recieve")[0], "receive");
+	assert.equal(d.similar("definately")[0], "definitely");
+	assert.ok((await d.suggest("seren")).includes("serendipity"));
+	assert.ok((await d.suggest("hap")).slice(0, 3).includes("happy"));
+	assert.ok((await d.suggest("xylophonis")).length);
 	const times = [];
 	for (let i = 0; i < 500; i++) {
 		const { word } = await d.random();

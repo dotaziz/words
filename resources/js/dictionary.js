@@ -36,6 +36,29 @@
 		};
 	}
 
+	/** Edits needed to turn a into b, counting a swap of neighbours as one. Gives up past `max`. */
+	function distance(a, b, max) {
+		if (Math.abs(a.length - b.length) > max) return max + 1;
+		let before = [];
+		let last = Array.from({ length: b.length + 1 }, (_, j) => j);
+		for (let i = 1; i <= a.length; i++) {
+			const row = [i];
+			let best = i;
+			for (let j = 1; j <= b.length; j++) {
+				const same = a[i - 1] === b[j - 1];
+				row[j] = Math.min(last[j] + 1, row[j - 1] + 1, last[j - 1] + (same ? 0 : 1));
+				if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) {
+					row[j] = Math.min(row[j], before[j - 2] + 1);
+				}
+				best = Math.min(best, row[j]);
+			}
+			if (best > max) return max + 1;
+			before = last;
+			last = row;
+		}
+		return last[b.length];
+	}
+
 	/** @param read (position, length) => Promise<ArrayBuffer | Uint8Array> */
 	async function openDictionary(read) {
 		const bytes = async (pos, size) => {
@@ -48,7 +71,7 @@
 			throw new Error("This is not a Words dictionary file");
 		}
 		const indexSize = new DataView(head.buffer, head.byteOffset).getUint32(8, true);
-		const { meta, first, size } = await inflate(await bytes(12, indexSize));
+		const { meta, first, size, common = "" } = await inflate(await bytes(12, indexSize));
 		const start = [12 + indexSize];
 		for (const s of size) start.push(start.at(-1) + s);
 
@@ -83,6 +106,10 @@
 			return (await block(i)).find((row) => row[0] === key)?.[1];
 		}
 
+		let words; // [display, key] pairs, best first; made on first use
+		const commonWords = () =>
+			(words ||= common ? common.split("\n").map((w) => [w, keyOf(w)]) : []);
+
 		return {
 			meta,
 			bytes: start.at(-1),
@@ -103,6 +130,40 @@
 					}
 				}
 				return entry;
+			},
+			/** Words starting with `text`: common ones first, then in alphabetical order. */
+			async suggest(text, limit = 7) {
+				const start = keyOf(text);
+				if (!start) return [];
+				const found = new Map();
+				for (const [display, key] of commonWords()) {
+					if (key.startsWith(start)) found.set(key, display);
+					if (found.size === limit) return [...found.values()];
+				}
+				for (let i = Math.max(0, blockFor(start)); i < first.length; i++) {
+					for (const [key, value] of await block(i)) {
+						if (key < start) continue;
+						if (!key.startsWith(start) || found.size === limit) return [...found.values()];
+						if (Array.isArray(value) && !found.has(key)) found.set(key, value[0]);
+					}
+				}
+				return [...found.values()];
+			},
+			/** Common words spelled almost like `text`, closest first. */
+			similar(text, limit = 3) {
+				const wanted = keyOf(text);
+				if (wanted.length < 3) return [];
+				const max = wanted.length < 6 ? 1 : 2;
+				return commonWords()
+					.map(([display, key], rank) => ({
+						display,
+						rank,
+						far: distance(wanted, key, max) + (key[0] === wanted[0] ? 0 : 0.5),
+					}))
+					.filter((w) => w.far > 0 && w.far <= max + 0.5)
+					.sort((a, b) => a.far - b.far || a.rank - b.rank)
+					.slice(0, limit)
+					.map((w) => w.display);
 			},
 			async random() {
 				for (;;) {

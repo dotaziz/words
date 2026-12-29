@@ -5,6 +5,7 @@ A small English dictionary for Linux, macOS and Windows. Select a word in any ap
 - **Under 1 MB to download**
 - **Works online straight away**, using dictionaryapi.dev and Wikipedia
 - **Works offline** after an optional 48 MB download: 1.36 million words from Wiktionary
+- Suggestions as you type and spelling help, with the offline dictionary
 - Pronunciation, synonyms, history and bookmarks
 
 ## Install
