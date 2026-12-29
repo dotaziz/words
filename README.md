@@ -25,7 +25,7 @@ A small English dictionary for Linux, macOS and Windows. Select a word in any ap
 
 1. Download the file for your system from the [latest release](https://github.com/dotaziz/words/releases/latest):
    - **Fedora**: the `.rpm` file ending in `x86_64.rpm`
-   - **Ubuntu 24.04 or Debian 13, or later**: the `.deb` file ending in `amd64.deb`
+   - **Ubuntu 24.04 or later**: the `.deb` file ending in `amd64.deb`
    - On ARM computers, choose `aarch64.rpm` or `arm64.deb`
 2. Open the file and choose Install. In a terminal, use `sudo dnf install ./words-dictionary*.rpm` or `sudo apt install ./words-dictionary*.deb`.
 3. Open **Words Dictionary** once. That sets up the hotkey.
