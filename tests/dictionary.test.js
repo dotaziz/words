@@ -34,7 +34,7 @@ function build() {
 		entry("mouse", "noun", [{ glosses: ["A small rodent."] }], { translations: Array(9).fill({ word: "akura" }) }),
 		entry("mice", "noun", [{ glosses: ["plural of mouse"], form_of: [{ word: "mouse" }] }]),
 		entry("mice", "verb", [{ glosses: ["To idle."] }]),
-		entry("mosue", "noun", [{ glosses: ["Misspelling of mouse."], alt_of: [{ word: "mouse" }] }]),
+		entry("mosue", "noun", [{ glosses: ["Misspelling of mouse."], tags: ["misspelling"], alt_of: [{ word: "mouse" }] }]),
 		entry("empty", "noun", [{}]),
 		entry("\u3000", "symbol", [{ glosses: ["A blank title."] }]),
 	];
@@ -65,7 +65,7 @@ test("a built file answers lookups", async () => {
 	assert.ok(await d.lookup("ﬀ"));
 	for (let i = 0; i < 4000; i += 7) assert.match((await d.lookup(`word${i}`)).meanings[0].definitions[0].definition, new RegExp(`^Meaning ${i} `));
 	for (const w of ["", "empty", "word4000", "zzz", "\uffff"]) assert.equal(await d.lookup(w), null);
-	assert.deepEqual(await d.suggest("m"), ["mouse", "mice"]);
+	assert.deepEqual(await d.suggest("m"), ["mouse", "mice", "mosue"]);
 	assert.deepEqual((await d.suggest("WORD12", 3)).length, 3);
 	assert.ok((await d.suggest("word399", 20)).every((w) => w.startsWith("word399")));
 	assert.deepEqual(await d.suggest("  "), []);
