@@ -1,12 +1,13 @@
 {
   "name": "words",
   "productName": "Words Dictionary",
-  "version": "1.0.0",
-  "description": "A simple offline dictionary app",
+  "version": "2.0.0",
+  "description": "A small English dictionary with a global lookup hotkey, online and offline",
   "homepage": "https://github.com/dotaziz/words",
   "scripts": {
     "dev": "npx @neutralinojs/neu run",
-    "build": "rm -rf dist && npx @neutralinojs/neu build --release && mv dist/words/words-linux_x64 dist/words/words && ./scripts/post-build.sh",
+    "test": "node --test",
+    "build": "./scripts/package.sh",
     "build:linux": "cd build-scripts && ./build-linux.sh",
     "build:mac": "cd build-scripts && ./build-mac.sh",
     "build:win": "cd build-scripts && ./build-win.sh",

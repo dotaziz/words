@@ -1,54 +1,44 @@
 # Words
 
-A lightweight offline desktop dictionary built with [Neutralinojs](https://neutralino.js.org).
+A small English dictionary for Linux, macOS and Windows. Select a word in any app, press a hotkey, and its meaning opens in a small window.
 
-![App Size](https://img.shields.io/badge/size-~5MB-brightgreen)
-![Platform](https://img.shields.io/badge/platform-Linux%20%7C%20macOS%20%7C%20Windows-blue)
+- **Under 1 MB to download**
+- **Works online straight away**, using dictionaryapi.dev and Wikipedia
+- **Works offline** after an optional 48 MB download: 1.36 million words from Wiktionary
+- Pronunciation, synonyms, history and bookmarks
 
-## Features
+## Install
 
-- **Offline dictionary** with 67MB English word database
-- **Instant lookup** - type and press Enter
-- **Text-to-speech** pronunciation
-- **Search history** tracking
-- **System tray** - minimizes to tray, runs in background
-- **Online Dictionary & Wikipedia** integration
+Clone or download this repository, then run the script for your system. It adds anything missing and sets up the hotkey.
 
-> **Note:** Installation requires an internet connection to download the 68MB dictionary database. Once installed, the primary dictionary works perfectly offline.
+| System | Command | Hotkey |
+|---|---|---|
+| Linux | `./scripts/install-linux.sh` | Ctrl+Alt+W |
+| macOS | `./scripts/install-macos.sh` | Control+Option+W |
+| Windows | `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` | Ctrl+Alt+W |
 
-## Installation
+Add `--offline` (`-Offline` on Windows) to download the offline dictionary too, or use the button in the app later. Use `--uninstall` (`-Uninstall`) to remove everything.
+
+On Linux the hotkey is set up for GNOME, KDE Plasma and Xfce. On other desktops the script prints the command to bind yourself. macOS needs 13.3 or later for the offline dictionary.
+
+## Develop
 
 ```bash
-git clone https://github.com/dotaziz/words.git
-cd words
-
-# Install SQLite extension dependencies
-cd extensions/sqlite && npm install && cd ../..
+npm run dev     # run the app
+npm test        # needs Node 22+ and uv
+npm run build   # make the release downloads in dist/release/
 ```
 
-## Usage
+To rebuild the offline dictionary, download the [Kaikki extract](https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz) (534 MB) and run:
 
-### Run the app
 ```bash
-npm run dev
+uv run tools/build_dictionary.py kaikki.org-dictionary-English.jsonl.gz english.words
 ```
 
-### Build for release
-```bash
-npm run build
-```
+The file is a small index followed by compressed blocks of about 64 KB, so a lookup reads and unpacks only one or two of them.
 
-## Project Structure
-
-```
-words/
-├── resources/           # Frontend (HTML, CSS, JS)
-├── extensions/sqlite/   # Database query script
-├── database/            # Dictionary database (67MB)
-├── bin/                 # Neutralino binaries
-└── scripts/             # Helper scripts
-```
+A release needs the files in `dist/release/`, and `english.words` under the tag `dictionary-v1`.
 
 ## License
 
-MIT
+The app is MIT. The offline dictionary is adapted from [English Wiktionary](https://en.wiktionary.org), extracted by [Kaikki](https://kaikki.org), and is available under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

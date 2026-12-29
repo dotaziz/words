@@ -21,121 +21,109 @@ const overlay = document.getElementById("overlay");
 const recentSearchesEl = document.getElementById("recent-searches");
 
 let currentWord = null;
-let lastLookupWord = null;
 
 // Initialize Neutralino
 Neutralino.init();
 
-// Database initialization
-const DB_URL =
-	"https://github.com/dotaziz/words/releases/download/words/dict_en_v2.db";
-const DB_PATH = "database/dict_en_v2.db";
+const escapeHtml = (text) =>
+	String(text).replace(
+		/[&<>"']/g,
+		(c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+	);
 
-async function ensureDatabase() {
-	try {
-		// Get current working directory
-		const result = await Neutralino.os.execCommand("pwd");
-		const cwd = result.stdOut.trim();
-		const dbFullPath = `${cwd}/${DB_PATH}`;
+// ========== Offline Dictionary ==========
 
-		// Check if database exists
-		const checkCmd = await Neutralino.os.execCommand(
-			`test -f "${dbFullPath}" && echo "exists" || echo "missing"`,
-		);
-		const dbExists = checkCmd.stdOut.trim() === "exists";
+const DICTIONARY = {
+	url: "https://github.com/dotaziz/words/releases/download/dictionary-v1/english.words",
+	bytes: 47692695,
+};
 
-		if (!dbExists) {
-			console.log("Database not found. Downloading...");
+let offline = null; // the open dictionary, or null until it is downloaded
+let downloading = false;
 
-			// Show loading message with progress
-			const messageEl = document.querySelector(".message");
-			const messageText = document.querySelector(".message > div");
-			if (messageEl && messageText) {
-				messageEl.style.display = "flex";
-				messageText.innerHTML = `
-					Downloading dictionary database (68MB)...<br>
-					<span id="download-progress" style="font-size: 0.9em; color: #007bff;">0%</span>
-				`;
-			}
+async function dictionaryPath() {
+	const data = await Neutralino.os.getPath("data");
+	return `${data}/words-dictionary/english.words`;
+}
 
-			// Create database directory if it doesn't exist
-			await Neutralino.filesystem
-				.createDirectory(`${cwd}/database`)
-				.catch(() => {});
+/** Open a dictionary file, refusing one whose length does not match its index. */
+async function openDictionaryFile(path) {
+	const { size } = await Neutralino.filesystem.getStats(path);
+	const dict = await WordsDictionary.openDictionary((pos, length) =>
+		Neutralino.filesystem.readBinaryFile(path, { pos, size: length }),
+	);
+	if (dict.bytes !== size) throw new Error("The dictionary file is incomplete");
+	return dict;
+}
 
-			try {
-				// Use curl for download (fetch blocked by CORS on GitHub redirects)
-				const downloadCmd = `curl -L "${DB_URL}" -o "${dbFullPath}"`;
-
-				// Start download in background
-				Neutralino.os.execCommand(`${downloadCmd} &`);
-
-				// Monitor progress by checking file size
-				const expectedSize = 71000000; // ~68MB
-				const checkProgress = async () => {
-					const checkSize = await Neutralino.os.execCommand(
-						`stat -c%s "${dbFullPath}" 2>/dev/null || echo "0"`,
-					);
-					const fileSize = parseInt(checkSize.stdOut.trim()) || 0;
-					const progress = Math.min(
-						100,
-						Math.round((fileSize / expectedSize) * 100),
-					);
-
-					const progressEl = document.getElementById("download-progress");
-					if (progressEl) {
-						progressEl.textContent = `${progress}% (${Math.round(fileSize / 1048576)}MB)`;
-					}
-
-					if (fileSize >= expectedSize) {
-						console.log("✓ Database downloaded successfully");
-						showToast("Database ready!");
-						if (messageText) {
-							messageText.textContent =
-								"Look up definitions of any english term.";
-						}
-						return;
-					}
-
-					// Keep checking
-					setTimeout(checkProgress, 1000);
-				};
-
-				// Start progress monitoring
-				setTimeout(checkProgress, 500);
-
-				// Timeout after 5 minutes
-				setTimeout(async () => {
-					const checkSize = await Neutralino.os.execCommand(
-						`stat -c%s "${dbFullPath}" 2>/dev/null || echo "0"`,
-					);
-					const fileSize = parseInt(checkSize.stdOut.trim()) || 0;
-					if (fileSize < 70000000) {
-						console.error("✗ Database download timeout");
-						if (messageText) {
-							messageText.textContent =
-								"Download timeout. Please check your internet and restart.";
-						}
-						showToast("Download timeout.");
-					}
-				}, 300000);
-			} catch (err) {
-				console.error("✗ Database download error:", err);
-				if (messageText) {
-					messageText.textContent = `Download failed: ${err.message}. Please check your internet connection and restart the app.`;
-				}
-				showToast("Download failed.");
-			}
-		} else {
-			console.log("✓ Database found at:", dbFullPath);
+async function loadOffline() {
+	const path = await dictionaryPath();
+	const exists = await Neutralino.filesystem.getStats(path).then(
+		() => true,
+		() => false,
+	);
+	if (exists) {
+		try {
+			offline = await openDictionaryFile(path);
+		} catch (err) {
+			console.error("Offline dictionary error:", err);
+			showToast("The offline dictionary is damaged. Please download it again.");
 		}
+	}
+	showOfflineState();
+}
+
+function showOfflineState(text) {
+	const box = document.getElementById("offline-setup");
+	const status = document.getElementById("offline-status");
+	const button = document.getElementById("offline-download");
+	box.hidden = Boolean(offline);
+	button.disabled = downloading;
+	status.textContent =
+		text ||
+		"Words is using the internet. Download the dictionary to look words up offline.";
+}
+
+async function downloadOffline() {
+	if (downloading) return;
+	downloading = true;
+	showOfflineState("Starting the download...");
+	const path = await dictionaryPath();
+	const part = `${path}.part`;
+	const progress = setInterval(async () => {
+		const stats = await Neutralino.filesystem.getStats(part).catch(() => null);
+		if (!stats || !downloading) return;
+		const percent = Math.min(99, Math.floor((stats.size / DICTIONARY.bytes) * 100));
+		showOfflineState(`Downloading: ${percent}% (${Math.round(stats.size / 1e6)} MB)`);
+	}, 700);
+	let message;
+	try {
+		await Neutralino.filesystem.createDirectory(path.replace(/\/[^/]*$/, "")).catch(() => {});
+		// curl comes with macOS and Windows 10+, and the Linux installer adds it.
+		const run = await Neutralino.os.execCommand(
+			`curl -fsSL --retry 3 -C - -o "${part}" "${DICTIONARY.url}"`,
+		);
+		if (run.exitCode !== 0) throw new Error(run.stdErr.trim() || "Download failed");
+		try {
+			await openDictionaryFile(part);
+		} catch (err) {
+			await Neutralino.filesystem.remove(part).catch(() => {});
+			throw err;
+		}
+		await Neutralino.filesystem.remove(path).catch(() => {});
+		await Neutralino.filesystem.move(part, path);
+		offline = await openDictionaryFile(path);
+		showToast("Offline dictionary ready");
 	} catch (err) {
-		console.error("✗ Database initialization error:", err);
-		showToast("Error initializing database: " + err.message);
+		console.error("Download error:", err);
+		message = "The download did not finish. Check your internet and try again.";
+	} finally {
+		clearInterval(progress);
+		downloading = false;
+		showOfflineState(message);
 	}
 }
 
-// Set window icon
 async function setWindowIcon() {
 	try {
 		const config = await Neutralino.app.getConfig();
@@ -180,149 +168,29 @@ async function setWindowIcon() {
 }
 setWindowIcon();
 
-// Detect package manager
-async function detectPackageManager() {
-	const managers = [
-		{
-			cmd: "pacman --version",
-			install: "pkexec pacman -S --noconfirm",
-			name: "pacman",
-		},
-		{ cmd: "apt --version", install: "pkexec apt-get install -y", name: "apt" },
-		{ cmd: "dnf --version", install: "pkexec dnf install -y", name: "dnf" },
-		{
-			cmd: "zypper --version",
-			install: "pkexec zypper install -y",
-			name: "zypper",
-		},
-	];
+// ========== Lookup Popup ==========
 
-	for (const pm of managers) {
-		try {
-			const check = await Neutralino.os.execCommand(`${pm.cmd} 2>/dev/null`);
-			if (check.exitCode === 0) {
-				return pm;
-			}
-		} catch {}
+// The hotkey starts the app with --lookup-word=<selected text>.
+const LOOKUP_ARG = "--lookup-word=";
+const lookupArg = (window.NL_ARGS || []).find((a) => a.startsWith(LOOKUP_ARG));
+const isPopup = lookupArg !== undefined;
+
+const cleanSelection = (text) => text.replace(/\s+/g, " ").trim().slice(0, 60);
+
+async function readSelection() {
+	if (NL_OS === "Linux") {
+		const run = await Neutralino.os.execCommand(
+			"wl-paste --primary --no-newline 2>/dev/null || xclip -o -selection primary 2>/dev/null",
+		);
+		return cleanSelection(run.stdOut);
 	}
-	return null;
-}
-
-// Package names per package manager
-const PACKAGE_NAMES = {
-	pacman: {
-		tray: "libayatana-appindicator",
-		xclip: "xclip",
-		xdotool: "xdotool",
-		notify: "libnotify",
-	},
-	apt: {
-		tray: "libayatana-appindicator3-1",
-		xclip: "xclip",
-		xdotool: "xdotool",
-		notify: "libnotify-bin",
-	},
-	dnf: {
-		tray: "libayatana-appindicator-gtk3",
-		xclip: "xclip",
-		xdotool: "xdotool",
-		notify: "libnotify",
-	},
-	zypper: {
-		tray: "libayatana-appindicator3-1",
-		xclip: "xclip",
-		xdotool: "xdotool",
-		notify: "libnotify-tools",
-	},
-};
-
-// Check and install Linux dependencies
-async function ensureLinuxDependencies() {
-	try {
-		const osInfo = await Neutralino.computer.getOSInfo();
-		if (osInfo.name !== "Linux") {
-			return { tray: true, lookup: true };
-		}
-
-		const pm = await detectPackageManager();
-		if (!pm) {
-			console.warn("⚠ Could not detect package manager");
-			return { tray: false, lookup: false };
-		}
-
-		const pkgNames = PACKAGE_NAMES[pm.name];
-		const missing = [];
-
-		// Check tray dependency
-		const checkTray = await Neutralino.os.execCommand(
-			'ldconfig -p | grep libayatana-appindicator3 || echo "missing"',
-		);
-		const trayInstalled = checkTray.stdOut.includes("libayatana-appindicator3");
-		if (!trayInstalled) missing.push(pkgNames.tray);
-
-		// Check xclip
-		const checkXclip = await Neutralino.os.execCommand(
-			'command -v xclip || echo "missing"',
-		);
-		const xclipInstalled = !checkXclip.stdOut.includes("missing");
-		if (!xclipInstalled) missing.push(pkgNames.xclip);
-
-		// Check xdotool
-		const checkXdotool = await Neutralino.os.execCommand(
-			'command -v xdotool || echo "missing"',
-		);
-		const xdotoolInstalled = !checkXdotool.stdOut.includes("missing");
-		if (!xdotoolInstalled) missing.push(pkgNames.xdotool);
-
-		// Check notify-send
-		const checkNotify = await Neutralino.os.execCommand(
-			'command -v notify-send || echo "missing"',
-		);
-		const notifyInstalled = !checkNotify.stdOut.includes("missing");
-		if (!notifyInstalled) missing.push(pkgNames.notify);
-
-		if (missing.length === 0) {
-			console.log("✓ All Linux dependencies installed");
-			return { tray: true, lookup: true };
-		}
-
-		console.log("⚠ Missing dependencies:", missing.join(", "));
-		showToast(`Installing dependencies: ${missing.join(", ")}...`);
-
-		const installCmd = `${pm.install} ${missing.join(" ")} 2>&1 || echo "INSTALL_FAILED"`;
-		const result = await Neutralino.os.execCommand(installCmd);
-
-		if (result.stdOut.includes("INSTALL_FAILED")) {
-			console.warn("⚠ Could not auto-install dependencies");
-			showToast(`Please install manually: ${missing.join(" ")}`);
-			return { tray: trayInstalled, lookup: xclipInstalled };
-		}
-
-		console.log("✓ Dependencies installed successfully");
-		showToast("Dependencies installed!");
-		return { tray: true, lookup: true };
-	} catch (err) {
-		console.warn("⚠ Error checking dependencies:", err);
-		return { tray: false, lookup: false };
-	}
-}
-
-// Legacy function for backward compatibility
-async function ensureTrayDependencies() {
-	const result = await ensureLinuxDependencies();
-	return result.tray;
+	return cleanSelection(await Neutralino.clipboard.readText());
 }
 
 // Setup system tray
+let trayReady = false;
 async function setupTray() {
 	try {
-		// Ensure dependencies are installed (Linux only)
-		const depsReady = await ensureTrayDependencies();
-		if (!depsReady) {
-			console.log("ℹ Tray dependencies not available. Tray icon disabled.");
-			return;
-		}
-
 		const config = await Neutralino.app.getConfig();
 		const resourcesPath = config.cli?.resourcesPath || "/resources/";
 		const result = await Neutralino.os.execCommand("pwd");
@@ -339,6 +207,7 @@ async function setupTray() {
 				{ id: "quit", text: "Quit" },
 			],
 		});
+		trayReady = true;
 		console.log("✓ Tray icon set successfully");
 	} catch (err) {
 		console.warn("⚠ Tray initialization failed:", err.message);
@@ -348,7 +217,7 @@ async function setupTray() {
 		// Don't throw - app can work without tray icon
 	}
 }
-setupTray();
+if (!isPopup) setupTray();
 
 // Tray events
 Neutralino.events.on("trayMenuItemClicked", async (evt) => {
@@ -356,72 +225,21 @@ Neutralino.events.on("trayMenuItemClicked", async (evt) => {
 		case "show":
 			await Neutralino.window.show();
 			await Neutralino.window.focus();
-			// If there's a recent lookup word, search for it
-			if (lastLookupWord) {
-				search.value = lastLookupWord;
-				performSearch();
-				lastLookupWord = null;
-			}
 			break;
 		case "lookup":
-			// Get selected text via xclip
 			try {
-				const clipResult = await Neutralino.os.execCommand(
-					'xclip -o -selection primary 2>/dev/null || xclip -o -selection clipboard 2>/dev/null || echo ""',
-				);
-				const selectedText = clipResult.stdOut.trim();
-
-				console.log(selectedText);
-
-				if (selectedText && selectedText.length <= 50) {
-					// Query the definition
-					const result = await queryWord(selectedText);
-					console.dir(result);
-					let definition = "No definition found. Click to search online.";
-
-					if (result && result.meanings && result.meanings.length > 0) {
-						const meanings = result.meanings;
-						// Find first meaning with definitions
-						for (const meaning of meanings) {
-							if (meaning.definitions && meaning.definitions.length > 0) {
-								definition = meaning.definitions[0].definition;
-								if (definition.length > 200) {
-									definition = definition.substring(0, 197) + "...";
-								}
-								break;
-							}
-						}
-					}
-
-					// Escape special characters for shell
-					const safeWord = selectedText.replace(/"/g, '\\"');
-					const safeDef = definition.replace(/"/g, '\\"').replace(/`/g, "\\`");
-
-					// Store word for opening app
-					lastLookupWord = selectedText;
-
-					// Show notification with definition
-					await Neutralino.os.execCommand(
-						`notify-send -t 8000 "Word: ${safeWord}" "${safeDef}"`,
-					);
-
-					// Show and focus window automatically with the word
-					// await Neutralino.window.show();
-					// await Neutralino.window.focus();
-					// search.value = selectedText;
-					// performSearch();
-					lastLookupWord = null;
-				} else if (selectedText.length > 50) {
-					await Neutralino.os.execCommand(
-						'notify-send -t 2000 "Words Dictionary" "Selected text too long (max 50 chars)"',
-					);
+				const word = await readSelection();
+				await Neutralino.window.show();
+				await Neutralino.window.focus();
+				if (word) {
+					search.value = word;
+					performSearch();
 				} else {
-					await Neutralino.os.execCommand(
-						'notify-send -t 2000 "Words Dictionary" "No text selected"',
-					);
+					showToast("Select a word first");
 				}
 			} catch (err) {
 				console.error("Lookup error:", err);
+				showToast("Could not read the selected text");
 			}
 			break;
 		case "random":
@@ -437,6 +255,8 @@ Neutralino.events.on("trayMenuItemClicked", async (evt) => {
 
 // Window close - hide to tray
 Neutralino.events.on("windowClose", async () => {
+	// Without a tray icon a hidden window could never be opened again.
+	if (isPopup || !trayReady) return Neutralino.app.exit();
 	try {
 		await Neutralino.window.hide();
 	} catch {
@@ -590,12 +410,7 @@ function updateBookmarkBtn(word) {
 
 async function queryWord(word) {
 	try {
-		const cmd = `node extensions/sqlite/query.js "${word.trim().toLowerCase().replace(/"/g, '\\"')}"`;
-		const result = await Neutralino.os.execCommand(cmd);
-		if (result.stdOut) {
-			return JSON.parse(result.stdOut.trim());
-		}
-		return null;
+		return offline ? await offline.lookup(word) : null;
 	} catch (err) {
 		console.error("Query error:", err);
 		return null;
@@ -604,13 +419,9 @@ async function queryWord(word) {
 
 async function getRandomWord() {
 	try {
-		const cmd = `node extensions/sqlite/random.js`;
-		const result = await Neutralino.os.execCommand(cmd);
-		if (result.stdOut) {
-			return JSON.parse(result.stdOut.trim());
-		}
-		return null;
-	} catch {
+		return offline ? await offline.random() : null;
+	} catch (err) {
+		console.error("Random word error:", err);
 		return null;
 	}
 }
@@ -703,7 +514,7 @@ async function randomWord() {
 		search.value = data.word;
 		performSearch();
 	} else {
-		showToast("Could not get random word");
+		showToast("Random words need the offline dictionary");
 	}
 }
 
@@ -726,7 +537,7 @@ async function updateRecentSearches() {
 
 	recentSearchesEl.innerHTML = recent
 		.map(
-			(h) => `<span class="recent-chip" data-word="${h.word}">${h.word}</span>`,
+			(h) => `<span class="recent-chip" data-word="${escapeHtml(h.word)}">${escapeHtml(h.word)}</span>`,
 		)
 		.join("");
 
@@ -766,10 +577,10 @@ async function showHistory() {
 	for (const item of history.slice().reverse()) {
 		const date = new Date(item.time).toLocaleDateString();
 		html += `
-      <li class="panel-item" data-word="${item.word}">
-        <span class="panel-item-text">${item.word}</span>
+      <li class="panel-item" data-word="${escapeHtml(item.word)}">
+        <span class="panel-item-text">${escapeHtml(item.word)}</span>
         <span class="panel-item-time">${date}</span>
-        <button class="panel-item-delete" data-word="${item.word}">&times;</button>
+        <button class="panel-item-delete" data-word="${escapeHtml(item.word)}">&times;</button>
       </li>
     `;
 	}
@@ -815,9 +626,9 @@ async function showBookmarks() {
 	let html = '<ul class="panel-list">';
 	for (const item of bookmarks.slice().reverse()) {
 		html += `
-      <li class="panel-item" data-word="${item.word}">
-        <span class="panel-item-text">${item.word}</span>
-        <button class="panel-item-delete" data-word="${item.word}">&times;</button>
+      <li class="panel-item" data-word="${escapeHtml(item.word)}">
+        <span class="panel-item-text">${escapeHtml(item.word)}</span>
+        <button class="panel-item-delete" data-word="${escapeHtml(item.word)}">&times;</button>
       </li>
     `;
 	}
@@ -864,8 +675,9 @@ function showAbout() {
 	sidePanelContent.innerHTML = `
     <div style="padding: 20px; text-align: center;">
       <h2 style="margin: 0 0 10px;">Words Dictionary</h2>
-      <p style="color: #007bff; margin: 0 0 15px;">Version 1.0.0</p>
-      <p>A lightweight offline dictionary built with Neutralinojs.</p>
+      <p style="color: #007bff; margin: 0 0 15px;">Version 2.0.0</p>
+      <p>A small dictionary that works online and offline.</p>
+      <p>Offline definitions come from <strong>Wiktionary</strong> (CC BY-SA 4.0), via kaikki.org.</p>
       <p style="margin-top: 20px; font-size: 12px; color: #888;">By Abdul Aziz Ali</p>
     </div>
   `;
@@ -988,7 +800,7 @@ function dictionary(data) {
 
 	const title = document.createElement("h2");
 	title.className = "word-title-display";
-	title.textContent = data.word;
+	title.textContent = data.display || data.word;
 	header.appendChild(title);
 
 	const actions = document.createElement("div");
@@ -1065,10 +877,15 @@ function dictionary(data) {
 			if (def.example) {
 				const example = document.createElement("div");
 				example.className = "example";
-				example.innerHTML = `"${def.example.replace(
-					new RegExp(data.word, "gi"),
-					`<strong>${data.word}</strong>`,
-				)}"`;
+				const at = def.example.toLowerCase().indexOf(data.word.toLowerCase());
+				const strong = document.createElement("strong");
+				if (at < 0) {
+					example.textContent = `"${def.example}"`;
+				} else {
+					const end = at + data.word.length;
+					strong.textContent = def.example.slice(at, end);
+					example.append(`"${def.example.slice(0, at)}`, strong, `${def.example.slice(end)}"`);
+				}
 				li.appendChild(example);
 			}
 
@@ -1157,13 +974,8 @@ function wikipediaResult(data) {
 		section.appendChild(img);
 	}
 
-	// Extract (use HTML version if available for better formatting)
-	if (data.extract_html) {
-		const extractDiv = document.createElement("div");
-		extractDiv.className = "wiki-extract";
-		extractDiv.innerHTML = data.extract_html;
-		section.appendChild(extractDiv);
-	} else if (data.extract) {
+	// Plain text only: this window can run system commands, so no web HTML in it.
+	if (data.extract) {
 		const extract = document.createElement("p");
 		extract.className = "wiki-extract";
 		extract.textContent = data.extract;
@@ -1528,6 +1340,10 @@ document.addEventListener("keydown", async (e) => {
 		}
 	}
 	if (e.key === "Escape") {
+		if (isPopup && !sidePanel.classList.contains("active")) {
+			Neutralino.app.exit();
+			return;
+		}
 		closePanel();
 		menu.classList.remove("active");
 	}
@@ -1535,13 +1351,19 @@ document.addEventListener("keydown", async (e) => {
 
 // Initialize
 async function initializeApp() {
-	// Ensure database is available
-	await ensureDatabase();
-
-	// Initialize app
+	document
+		.getElementById("offline-download")
+		.addEventListener("click", downloadOffline);
+	await loadOffline().catch((err) => {
+		console.error("Offline dictionary error:", err);
+		showOfflineState();
+	});
 	updateRecentSearches();
-
-	console.log("Words Dictionary initialized");
+	if (isPopup) {
+		search.value = cleanSelection(lookupArg.slice(LOOKUP_ARG.length));
+		if (search.value) performSearch();
+		else showToast("Select a word first");
+	}
 }
 
 // Wait for DOM to be ready before initializing
