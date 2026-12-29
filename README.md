@@ -8,6 +8,17 @@ A small English dictionary for Linux, macOS and Windows. Select a word in any ap
 - Suggestions as you type and spelling help, with the offline dictionary
 - Pronunciation, synonyms, history and bookmarks
 
+<table>
+  <tr>
+    <td><img src="docs/screenshots/entry.png" width="380" alt="The entry for serendipity, with its pronunciation, meanings, an example and synonyms"></td>
+    <td><img src="docs/screenshots/suggestions.png" width="380" alt="Suggestions such as serene, serenity and serendipity while typing seren"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/screenshots/start.png" width="380" alt="The start screen, which explains the hotkey and lists recent words"></td>
+    <td><img src="docs/screenshots/dark.png" width="380" alt="The entry for free in dark mode"></td>
+  </tr>
+</table>
+
 ## Install
 
 Clone or download this repository, then run the script for your system. It adds anything missing and sets up the hotkey.
@@ -20,7 +31,7 @@ Clone or download this repository, then run the script for your system. It adds 
 
 Add `--offline` (`-Offline` on Windows) to download the offline dictionary too, or use the button in the app later. Use `--uninstall` (`-Uninstall`) to remove everything.
 
-On Linux the hotkey is set up for GNOME, KDE Plasma and Xfce. On other desktops the script prints the command to bind yourself. macOS needs 13.3 or later for the offline dictionary.
+So far Words has been tested only on Linux with GNOME. On Linux the hotkey is set up for GNOME, KDE Plasma and Xfce. On other desktops the script prints the command to bind yourself. macOS needs 13.3 or later for the offline dictionary.
 
 ## Develop
 
