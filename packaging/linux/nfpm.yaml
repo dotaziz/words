@@ -13,6 +13,8 @@ description: |
 homepage: https://github.com/dotaziz/words
 license: MIT
 contents:
+  - { dst: /usr/lib/words, type: dir }
+  - { dst: /usr/share/licenses/words-dictionary, type: dir }
   - { src: "${PKG_BINARY}", dst: /usr/lib/words/words, expand: true, file_info: { mode: 0755 } }
   - { src: "${PKG_RESOURCES}", dst: /usr/lib/words/resources, type: tree, expand: true }
   - { src: neutralino.config.json, dst: /usr/lib/words/neutralino.config.json, file_info: { mode: 0644 } }
