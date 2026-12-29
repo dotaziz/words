@@ -255,6 +255,46 @@ async function notifyLookup(word) {
 	performSearch();
 }
 
+/** On Linux, add the hotkey the first time the app opens, then show the keys that are really set. */
+async function setupHotkey() {
+	let keys = NL_OS === "Darwin" ? ["Control", "Option", "W"] : ["Ctrl", "Alt", "W"];
+	let problem = "";
+	if (NL_OS === "Linux") {
+		const done = await getStorage("hotkeySetUp", false);
+		const run = await Neutralino.os.execCommand(`./words-hotkey ${done ? "status" : "add"}`);
+		const [state, binding] = run.stdOut.trim().split("|");
+		if (state === "ready") {
+			keys = [...binding.matchAll(/<(\w+)>|([^<>]+)$/g)].map(([, modifier, key]) => {
+				if (key) return key.length === 1 ? key.toUpperCase() : key;
+				return { Control: "Ctrl", Primary: "Ctrl" }[modifier] || modifier;
+			});
+		} else if (state === "taken") {
+			problem =
+				"Ctrl+Alt+W is used by another shortcut. To choose other keys, open your keyboard settings and find \"Words: look up selection\".";
+		} else if (state === "none") {
+			problem = "The lookup hotkey is turned off in your keyboard settings.";
+		} else if (state === "unsupported") {
+			problem = "To use a hotkey, add a shortcut for the command words-lookup in your keyboard settings.";
+		} else if (run.exitCode !== 127) {
+			// 127: started from the source folder, which has no helper beside it
+			console.error("Hotkey setup error:", run.stdErr);
+			problem = "The hotkey could not be set up. Add a shortcut for words-lookup in your keyboard settings.";
+		}
+		if (!done && (state === "ready" || state === "taken")) await setStorage("hotkeySetUp", true);
+	}
+	document.getElementById("hotkey").replaceChildren(
+		...keys.map((key) => {
+			const kbd = document.createElement("kbd");
+			kbd.textContent = key;
+			return kbd;
+		}),
+	);
+	document.getElementById("hotkey-line").hidden = Boolean(problem);
+	const note = document.getElementById("hotkey-problem");
+	note.textContent = problem;
+	note.hidden = !problem;
+}
+
 /** Some Linux desktops, such as plain GNOME, have nowhere to show a tray icon. */
 async function hasTrayArea() {
 	if (NL_OS !== "Linux") return true;
@@ -826,7 +866,7 @@ function showAbout() {
     <div class="about">
       <img src="assets/icons/icon.svg" alt="" width="72" height="72" />
       <h2>Words</h2>
-      <p>Version 2.0.0</p>
+      <p>Version ${escapeHtml(NL_APPVERSION)}</p>
       <p>A small dictionary that works online and offline.</p>
       <p>Offline definitions come from <strong>Wiktionary</strong> (CC BY-SA 4.0), via kaikki.org.</p>
       <p>By Abdul Aziz Ali</p>
@@ -1431,13 +1471,9 @@ async function initializeApp() {
 		console.error("Offline dictionary error:", err);
 		showOfflineState();
 	});
-	document.getElementById("hotkey").replaceChildren(
-		...(NL_OS === "Darwin" ? ["Control", "Option", "W"] : ["Ctrl", "Alt", "W"]).map((key) => {
-			const kbd = document.createElement("kbd");
-			kbd.textContent = key;
-			return kbd;
-		}),
-	);
+	if (!isPopup) {
+		setupHotkey().catch((err) => console.error("Hotkey setup error:", err));
+	}
 	updateRecentSearches();
 	if (isPopup) {
 		await notifyLookup(cleanSelection(lookupArg.slice(LOOKUP_ARG.length)));

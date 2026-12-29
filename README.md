@@ -21,6 +21,19 @@ A small English dictionary for Linux, macOS and Windows. Select a word in any ap
 
 ## Install
 
+### Linux
+
+1. Download the file for your system from the [latest release](https://github.com/dotaziz/words/releases/latest):
+   - **Fedora**: the `.rpm` file ending in `x86_64.rpm`
+   - **Ubuntu 24.04 or Debian 13, or later**: the `.deb` file ending in `amd64.deb`
+   - On ARM computers, choose `aarch64.rpm` or `arm64.deb`
+2. Open the file and choose Install. In a terminal, use `sudo dnf install ./words-dictionary*.rpm` or `sudo apt install ./words-dictionary*.deb`.
+3. Open **Words Dictionary** once. That sets up the hotkey.
+
+Now select a word in any app and press **Ctrl+Alt+W**. If another shortcut already uses those keys, Words leaves it alone and tells you how to choose others.
+
+### macOS, Windows and other Linux systems
+
 Clone or download this repository, then run the script for your system. It adds anything missing and sets up the hotkey.
 
 | System | Command | Hotkey |
@@ -29,16 +42,20 @@ Clone or download this repository, then run the script for your system. It adds 
 | macOS | `./scripts/install-macos.sh` | Control+Option+W |
 | Windows | `powershell -ExecutionPolicy Bypass -File scripts\install-windows.ps1` | Ctrl+Alt+W |
 
-Add `--offline` (`-Offline` on Windows) to download the offline dictionary too, or use the button in the app later. Use `--uninstall` (`-Uninstall`) to remove everything.
+Add `--uninstall` (`-Uninstall` on Windows) to remove everything.
 
-So far Words has been tested only on Linux with GNOME. On Linux the hotkey is set up for GNOME, KDE Plasma and Xfce. On other desktops the script prints the command to bind yourself. macOS needs 13.3 or later for the offline dictionary.
+### Good to know
+
+- To look words up offline, click **Download offline dictionary** in the app. The scripts can also do it with `--offline` (`-Offline`).
+- The hotkey is set up on GNOME, KDE Plasma and Xfce. On other desktops, add a shortcut for the command `words-lookup` yourself.
+- Words has been used only on Linux with GNOME so far. macOS and Windows are untested. macOS needs 13.3 or later for the offline dictionary.
 
 ## Develop
 
 ```bash
 npm run dev     # run the app
 npm test        # needs Node 22+ and uv
-npm run build   # make the release downloads in dist/release/
+npm run build   # make the release downloads in dist/release/ (needs Go)
 ```
 
 To rebuild the offline dictionary, download the [Kaikki extract](https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz) (534 MB) and run:

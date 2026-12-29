@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Words Dictionary
+Comment=English dictionary, online and offline
+Exec=words
+Icon=words
+Categories=Education;Dictionary;
+Keywords=dictionary;words;english;definition;

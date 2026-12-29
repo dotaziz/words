@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The package folder is read-only, so history and settings go to the user's data folder.
+data="${XDG_DATA_HOME:-$HOME/.local/share}"
+old="$data/words/.storage" new="$data/com.dotaziz.words/.storage"
+if [ -d "$old" ] && [ ! -e "$new" ]; then # keep history from the script install
+  mkdir -p "$(dirname "$new")" && cp -r "$old" "$new"
+fi
+cd /usr/lib/words && exec ./words --load-dir-res --path=. --data-location=system --storage-location=system "$@"

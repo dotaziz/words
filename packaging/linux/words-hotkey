@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Set up the lookup hotkey for the current user. Prints one line: STATE|KEYS
+#   words-hotkey add     add the hotkey, keeping keys the user already chose for it
+#   words-hotkey status  only report
+#   words-hotkey remove
+# STATE: ready, taken (another shortcut uses the keys), none, or unsupported (unknown desktop).
+set -euo pipefail
+
+action="${1:-status}"
+if [ -x /usr/bin/words-lookup ] && [ "$(dirname "$0")" -ef /usr/lib/words ]; then command=/usr/bin/words-lookup
+else command="$HOME/.local/bin/words-lookup"; fi
+DEFAULT="<Control><Alt>w"
+
+KEYS=org.gnome.settings-daemon.plugins.media-keys
+OURS=/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/words-lookup/
+KEY="$KEYS.custom-keybinding"
+KDE_FILE="${XDG_DATA_HOME:-$HOME/.local/share}/applications/words-lookup.desktop"
+XFCE_KEY='/commands/custom/<Primary><Alt>w'
+
+have() { command -v "$1" >/dev/null 2>&1; }
+on() { case ":${XDG_CURRENT_DESKTOP:-}:" in *":$1:"*) return 0 ;; *) return 1 ;; esac; }
+report() { printf '%s|%s\n' "$1" "${2:-}"; }
+unquote() { sed "s/^'//; s/'\$//"; }
+
+gnome_list() { gsettings get "$KEYS" custom-keybindings | sed "s/^@as //; s/[][' ]//g" | tr ',' '\n' | grep . || true; }
+gnome_save() { gsettings set "$KEYS" custom-keybindings "[$(sed "s/.*/'&'/" | paste -sd, -)]"; }
+gnome_binding() { gsettings get "$KEY:$OURS" binding | unquote; }
+gnome_taken() {
+  local path
+  {
+    gsettings list-recursively
+    gnome_list | { grep -vxF "$OURS" || true; } | while read -r path; do gsettings get "$KEY:$path" binding; done
+  } | grep -iE "'(<(control|ctrl|primary)><alt>|<alt><(control|ctrl|primary)>)w'" >/dev/null
+}
+
+gnome() {
+  local added="" keys
+  gnome_list | grep -xF "$OURS" >/dev/null && added=1
+  case "$action" in
+    remove)
+      gnome_list | { grep -vxF "$OURS" || true; } | gnome_save
+      gsettings reset-recursively "$KEY:$OURS" 2>/dev/null || true
+      report none
+      return ;;
+    add)
+      gsettings set "$KEY:$OURS" name "Words: look up selection"
+      gsettings set "$KEY:$OURS" command "$command"
+      if [ -z "$added" ]; then
+        # Without keys the shortcut still appears in Settings, ready for the user to choose some.
+        if gnome_taken; then keys=""; else keys="$DEFAULT"; fi
+        gsettings set "$KEY:$OURS" binding "$keys"
+        { gnome_list; echo "$OURS"; } | gnome_save
+        added=1
+      fi ;;
+  esac
+  [ -n "$added" ] || { report none; return; }
+  keys=$(gnome_binding)
+  if [ -n "$keys" ]; then report ready "$keys"; else report taken; fi
+}
+
+kde() {
+  case "$action" in
+    remove) rm -f "$KDE_FILE" ;;
+    add)
+      mkdir -p "$(dirname "$KDE_FILE")"
+      cat >"$KDE_FILE" <<EOF
+[Desktop Entry]
+Type=Application
+Name=Words: look up selection
+Exec="$command"
+Icon=words
+NoDisplay=true
+X-KDE-Shortcuts=Ctrl+Alt+W
+EOF
+      for k in kbuildsycoca6 kbuildsycoca5; do have $k && $k >/dev/null 2>&1 && break; done || true ;;
+  esac
+  if [ -f "$KDE_FILE" ]; then report ready "$DEFAULT"; else report none; fi
+}
+
+xfce() {
+  local now
+  now=$(xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_KEY" 2>/dev/null || true)
+  if [ -n "$now" ] && [[ "$now" != *words-lookup* ]]; then report taken; return; fi
+  case "$action" in
+    remove) [ -z "$now" ] || xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_KEY" -r; now="" ;;
+    add)
+      xfconf-query -c xfce4-keyboard-shortcuts -p "$XFCE_KEY" -n -t string -s "$command"
+      now="$command" ;;
+  esac
+  if [ -n "$now" ]; then report ready "$DEFAULT"; else report none; fi
+}
+
+if { on GNOME || on Unity; } && have gsettings && gsettings list-schemas | grep -x "$KEYS" >/dev/null; then gnome
+elif on KDE; then kde
+elif on XFCE && have xfconf-query; then xfce
+else report unsupported; fi

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Look up the selected text and show its meaning in a notification.
+word=$(timeout 2 wl-paste --primary --no-newline 2>/dev/null || timeout 2 xclip -o -selection primary 2>/dev/null || true)
+word=${word//[$'\n\t']/ }
+word=${word:0:60}
+exec "$(dirname "$0")/words" --window-width=500 --window-height=620 --window-hidden=true "--lookup-word=$word"

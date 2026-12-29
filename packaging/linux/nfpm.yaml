@@ -1,0 +1,35 @@
+# Builds the .rpm and .deb; run through scripts/package.sh, which sets the variables.
+name: words-dictionary
+arch: ${PKG_ARCH}
+version: ${PKG_VERSION}
+release: "1"
+section: education
+priority: optional
+maintainer: Abdul Aziz Ali <57191126+dotaziz@users.noreply.github.com>
+description: |
+  Look up English words from any app with a hotkey
+  Select a word in any app, press Ctrl+Alt+W, and its meaning appears as a
+  notification. Works online, or offline after an optional download.
+homepage: https://github.com/dotaziz/words
+license: MIT
+contents:
+  - { src: "${PKG_BINARY}", dst: /usr/lib/words/words, expand: true, file_info: { mode: 0755 } }
+  - { src: "${PKG_RESOURCES}", dst: /usr/lib/words/resources, type: tree, expand: true }
+  - { src: neutralino.config.json, dst: /usr/lib/words/neutralino.config.json, file_info: { mode: 0644 } }
+  - { src: packaging/linux/words-hotkey, dst: /usr/lib/words/words-hotkey, file_info: { mode: 0755 } }
+  - { src: packaging/linux/words, dst: /usr/bin/words, file_info: { mode: 0755 } }
+  - { src: packaging/linux/words-lookup, dst: /usr/bin/words-lookup, file_info: { mode: 0755 } }
+  - { src: packaging/linux/words.desktop, dst: /usr/share/applications/words.desktop, file_info: { mode: 0644 } }
+  - { src: resources/assets/icons/icon.svg, dst: /usr/share/icons/hicolor/scalable/apps/words.svg, file_info: { mode: 0644 } }
+  - { src: LICENSE, dst: /usr/share/licenses/words-dictionary/LICENSE, file_info: { mode: 0644 } }
+overrides:
+  rpm:
+    depends: [webkit2gtk4.1, libnotify, curl, wl-clipboard, xclip, bash]
+    recommends: [libayatana-appindicator-gtk3]
+  deb:
+    depends: [libwebkit2gtk-4.1-0, libnotify-bin, curl, wl-clipboard, xclip, bash]
+    recommends: [libayatana-appindicator3-1]
+rpm:
+  group: Applications/Text
+  buildhost: localhost
+  summary: Look up English words from any app with a hotkey

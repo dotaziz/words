@@ -1,7 +1,7 @@
 {
   "name": "words",
   "productName": "Words Dictionary",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "A small English dictionary with a global lookup hotkey, online and offline",
   "homepage": "https://github.com/dotaziz/words",
   "scripts": {
