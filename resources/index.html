@@ -10,16 +10,16 @@
 
 <body>
   <header>
-    <button class="history sidebar" tabindex="0">
+    <button class="history" aria-label="History">
       <img src="assets/icons/history.svg" width="22px" height="22px" title="history" draggable="false" />
     </button>
 
     <div class="search-box">
-      <input type="text" autofocus spellcheck="true" class="search-input" aria-label="Search" />
+      <input type="text" autofocus spellcheck="true" class="search-input" placeholder="Look up a word" aria-label="Look up a word" />
       <img src="assets/icons/search.svg" width="25px" height="25px" class="search-icon" />
     </div>
 
-    <button tabindex="0" class="dropdown settings">
+    <button class="dropdown" aria-label="Menu">
       <img src="assets/icons/menu.svg" title="settings" width="24px" draggable="false" />
       <div class="menu">
         <a href="#history" class="menu-item" data-action="history">
@@ -131,40 +131,18 @@
   </div>
   <div class="overlay" id="overlay"></div>
 
-  <!-- Source Tabs (Apple Dictionary Style) -->
+  <!-- Source Tabs -->
   <div class="source-tabs">
     <button class="source-tab active" data-source="all">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round" class="tab-icon">
-        <rect x="3" y="3" width="7" height="7"></rect>
-        <rect x="14" y="3" width="7" height="7"></rect>
-        <rect x="14" y="14" width="7" height="7"></rect>
-        <rect x="3" y="14" width="7" height="7"></rect>
-      </svg>
       All
     </button>
     <button class="source-tab" data-source="dictionary">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round" class="tab-icon">
-        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-      </svg>
       Dictionary
     </button>
     <button class="source-tab" data-source="online">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round" class="tab-icon">
-        <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z"></path>
-      </svg>
       Online
     </button>
     <button class="source-tab" data-source="wikipedia">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-        stroke-linecap="round" stroke-linejoin="round" class="tab-icon">
-        <circle cx="12" cy="12" r="10"></circle>
-        <line x1="2" y1="12" x2="22" y2="12"></line>
-        <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"></path>
-      </svg>
       Wikipedia
     </button>
   </div>
@@ -173,12 +151,13 @@
   <div class="results-wrapper">
     <div class="container"></div>
     <div class="message">
-      <img src="assets/icons/icon.svg" id="info" draggable="false" height="200" width="200" />
-      <img src="assets/icons/search.svg" id="not-found" hidden draggable="false" height="200" width="200" />
-      <div>Look up definitions of any english term.</div>
+      <img src="assets/icons/icon.svg" id="info" alt="" draggable="false" height="88" width="88" />
+      <img src="assets/icons/search.svg" id="not-found" alt="" hidden draggable="false" height="64" width="64" />
+      <div>Look up any English word.</div>
+      <nav id="recent-searches" aria-label="Recent searches"></nav>
       <section id="offline-setup" hidden>
         <p id="offline-status" role="status"></p>
-        <button id="offline-download" class="clear-btn">Download offline dictionary (48 MB)</button>
+        <button id="offline-download" class="primary-btn">Download offline dictionary (48 MB)</button>
       </section>
     </div>
   </div>

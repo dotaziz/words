@@ -355,7 +355,7 @@ const DEFAULT_HOTKEYS = {
 
 async function getSettings() {
 	return await getStorage("settings", {
-		darkMode: false,
+		darkMode: matchMedia("(prefers-color-scheme: dark)").matches,
 		hotkeys: DEFAULT_HOTKEYS,
 	});
 }
@@ -465,7 +465,9 @@ function updateBookmarkBtn(word) {
 	if (!btn) return;
 	isBookmarked(word).then((bookmarked) => {
 		btn.classList.toggle("bookmarked", bookmarked);
-		btn.textContent = bookmarked ? "★ Bookmarked" : "☆ Bookmark";
+		btn.title = bookmarked ? "Remove bookmark" : "Bookmark";
+		btn.setAttribute("aria-label", btn.title);
+		btn.setAttribute("aria-pressed", String(bookmarked));
 	});
 }
 
@@ -563,7 +565,8 @@ function showToast(message) {
 function copyDefinition() {
 	const dictEl = document.querySelector(".dictionary");
 	if (dictEl) {
-		navigator.clipboard.writeText(dictEl.innerText).then(() => {
+		const text = dictEl.innerText.replace(/^Show \d+ more meanings$/gm, "");
+		navigator.clipboard.writeText(text).then(() => {
 			showToast("Copied to clipboard");
 		});
 	}
@@ -722,13 +725,12 @@ async function showStats() {
 	openPanel("Statistics");
 	const stats = await getStats();
 	const bookmarks = await getBookmarks();
-
 	sidePanelContent.innerHTML = `
-    <div style="padding: 20px;">
-      <p><strong>Total Searches:</strong> ${stats.totalSearches}</p>
-      <p><strong>Unique Words:</strong> ${stats.uniqueWords.length}</p>
-      <p><strong>Bookmarks:</strong> ${bookmarks.length}</p>
-    </div>
+    <dl class="stats">
+      <div><dt>Searches</dt><dd>${stats.totalSearches}</dd></div>
+      <div><dt>Different words</dt><dd>${stats.uniqueWords.length}</dd></div>
+      <div><dt>Bookmarks</dt><dd>${bookmarks.length}</dd></div>
+    </dl>
   `;
 	sidePanelFooter.innerHTML = "";
 }
@@ -736,16 +738,16 @@ async function showStats() {
 function showAbout() {
 	openPanel("About");
 	sidePanelContent.innerHTML = `
-    <div style="padding: 20px; text-align: center;">
-      <h2 style="margin: 0 0 10px;">Words Dictionary</h2>
-      <p style="color: #007bff; margin: 0 0 15px;">Version 2.0.0</p>
+    <div class="about">
+      <img src="assets/icons/icon.svg" alt="" width="72" height="72" />
+      <h2>Words</h2>
+      <p>Version 2.0.0</p>
       <p>A small dictionary that works online and offline.</p>
       <p>Offline definitions come from <strong>Wiktionary</strong> (CC BY-SA 4.0), via kaikki.org.</p>
-      <p style="margin-top: 20px; font-size: 12px; color: #888;">By Abdul Aziz Ali</p>
+      <p>By Abdul Aziz Ali</p>
     </div>
   `;
-	sidePanelFooter.innerHTML =
-		'<button class="clear-btn" onclick="showSettings()">Customize Hotkeys</button>';
+	sidePanelFooter.innerHTML = "";
 }
 
 async function showSettings() {
@@ -853,6 +855,39 @@ async function toggleDarkMode() {
 
 // ========== Dictionary Display ==========
 
+const SHOWN_MEANINGS = 4;
+
+const ICONS = {
+	bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+	copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/>',
+	sound: '<path d="M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+};
+
+function iconButton(className, label, icon, onClick) {
+	const button = document.createElement("button");
+	button.className = `icon-btn ${className}`;
+	button.title = label;
+	button.setAttribute("aria-label", label);
+	button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[icon]}</svg>`;
+	button.addEventListener("click", onClick);
+	return button;
+}
+
+/** Keep long entries short until the reader asks for the rest. */
+function collapse(list) {
+	const extra = [...list.children].slice(SHOWN_MEANINGS);
+	if (extra.length < 2) return null;
+	for (const li of extra) li.hidden = true;
+	const button = document.createElement("button");
+	button.className = "more-btn";
+	button.textContent = `Show ${extra.length} more meanings`;
+	button.addEventListener("click", () => {
+		for (const li of extra) li.hidden = false;
+		button.remove();
+	});
+	return button;
+}
+
 function dictionary(data) {
 	const dictSection = document.createElement("div");
 	dictSection.classList.add("dictionary");
@@ -869,54 +904,31 @@ function dictionary(data) {
 	const actions = document.createElement("div");
 	actions.className = "word-actions";
 
-	const bookmarkBtn = document.createElement("button");
-	bookmarkBtn.className = "bookmark-word-btn";
-	bookmarkBtn.textContent = "☆ Bookmark";
-	bookmarkBtn.addEventListener("click", () => toggleBookmark(data.word));
-	actions.appendChild(bookmarkBtn);
-
-	const copyBtn = document.createElement("button");
-	copyBtn.className = "copy-btn";
-	copyBtn.textContent = "📋 Copy";
-	copyBtn.addEventListener("click", copyDefinition);
-	actions.appendChild(copyBtn);
+	actions.append(
+		iconButton("bookmark-word-btn", "Bookmark", "bookmark", () => toggleBookmark(data.word)),
+		iconButton("copy-btn", "Copy", "copy", copyDefinition),
+	);
 
 	header.appendChild(actions);
 	dictSection.appendChild(header);
 
 	// Phonetics
-	if (data.phonetics && data.phonetics.length) {
-		data.phonetics.forEach((i) => {
-			if (!i.text) return;
-			const pronunciation = document.createElement("div");
-			pronunciation.classList.add("pronunciation");
-
-			const phonetic = document.createElement("span");
-			phonetic.textContent = i.text;
-			pronunciation.appendChild(phonetic);
-
-			const btn = document.createElement("button");
-			btn.className = "speak-btn";
-			btn.addEventListener("click", () => {
-				if (window.speechSynthesis && window.SpeechSynthesisUtterance) {
-					const utter = new window.SpeechSynthesisUtterance(data.word);
-					utter.lang = "en-US";
-					window.speechSynthesis.speak(utter);
-				} else {
-					showToast("Text-to-speech not available");
-				}
-			});
-			btn.title = "Listen";
-
-			const img = document.createElement("img");
-			img.alt = "sound";
-			img.src = "assets/icons/volume.svg";
-			img.draggable = false;
-			btn.appendChild(img);
-			pronunciation.appendChild(btn);
-			dictSection.appendChild(pronunciation);
-		});
-	}
+	const phonetic = data.phonetics?.find((p) => p.text)?.text || data.phonetic;
+	const pronunciation = document.createElement("div");
+	pronunciation.className = "pronunciation";
+	pronunciation.textContent = phonetic || "";
+	pronunciation.append(
+		iconButton("speak-btn", "Listen", "sound", () => {
+			if (!window.speechSynthesis || !window.SpeechSynthesisUtterance) {
+				showToast("Text-to-speech is not available here");
+				return;
+			}
+			const utter = new window.SpeechSynthesisUtterance(data.word);
+			utter.lang = "en-US";
+			window.speechSynthesis.speak(utter);
+		}),
+	);
+	dictSection.appendChild(pronunciation);
 
 	// Meanings
 	for (const meaning of data.meanings) {
@@ -995,6 +1007,8 @@ function dictionary(data) {
 			ol.appendChild(li);
 		});
 		section.appendChild(ol);
+		const more = collapse(ol);
+		if (more) section.appendChild(more);
 		dictSection.appendChild(section);
 	}
 
@@ -1050,10 +1064,9 @@ function wikipediaResult(data) {
 		const coordDiv = document.createElement("div");
 		coordDiv.className = "wiki-coordinates";
 		coordDiv.innerHTML = `
-			<strong>📍 Coordinates:</strong>
+			<strong>Location:</strong>
 			<a href="https://www.google.com/maps?q=${data.coordinates.lat},${data.coordinates.lon}"
-			   target="_blank"
-			   style="color: #007bff; text-decoration: none;">
+			   target="_blank">
 				${data.coordinates.lat.toFixed(4)}°, ${data.coordinates.lon.toFixed(4)}°
 			</a>
 		`;
@@ -1064,7 +1077,7 @@ function wikipediaResult(data) {
 	if (data.isDisambiguation) {
 		const notice = document.createElement("p");
 		notice.className = "wiki-disambig";
-		notice.textContent = "⚠️ This term may refer to multiple topics.";
+		notice.textContent = "This term may refer to multiple topics.";
 		section.appendChild(notice);
 	}
 
@@ -1072,9 +1085,6 @@ function wikipediaResult(data) {
 	if (data.timestamp || data.lang) {
 		const metaDiv = document.createElement("div");
 		metaDiv.className = "wiki-metadata";
-		metaDiv.style.fontSize = "0.85em";
-		metaDiv.style.color = "#666";
-		metaDiv.style.marginTop = "10px";
 
 		const metaParts = [];
 		if (data.timestamp) {
@@ -1154,163 +1164,66 @@ async function queryOnlineDictionary(query) {
 
 function onlineDictionaryResult(data) {
 	const section = document.createElement("div");
-	section.className = "dictionary-result online";
-
-	// Badge
 	const badge = document.createElement("div");
-	badge.className = "source-badge online";
-	badge.textContent = "Online Dictionary";
-	section.appendChild(badge);
-
-	// We can reuse the existing dictionary renderer logic but wrapped
-	// Or create a simplified renderer since the API structure is slightly different
-	// actually api.dictionaryapi.dev structure is very similar to what we use
-
-	// Title
-	const header = document.createElement("div");
-	header.className = "word-header";
-
-	const titleGroup = document.createElement("div");
-	const h1 = document.createElement("h1");
-	h1.className = "word-title-display";
-	h1.textContent = data.word;
-	titleGroup.appendChild(h1);
-
-	// Phonetic
-	if (data.phonetic || (data.phonetics && data.phonetics.length)) {
-		const phoneticText =
-			data.phonetic || data.phonetics.find((p) => p.text)?.text;
-		if (phoneticText) {
-			const p = document.createElement("span");
-			p.className = "pronunciation";
-			p.textContent = phoneticText;
-			titleGroup.appendChild(p);
-		}
-	}
-	header.appendChild(titleGroup);
-	section.appendChild(header);
-
-	// Meanings
-	const dictSection = document.createElement("div");
-	dictSection.className = "dictionary";
-
-	data.meanings.forEach((meaning) => {
-		const meanSection = document.createElement("div");
-		meanSection.className = "meaning-section";
-
-		const pos = document.createElement("span");
-		pos.className = "part-of-speech";
-		pos.textContent = meaning.partOfSpeech;
-		meanSection.appendChild(pos);
-
-		const ol = document.createElement("ol");
-		meaning.definitions.forEach((def) => {
-			const li = document.createElement("li");
-
-			const defText = document.createElement("div");
-			defText.className = "definition-text";
-			defText.textContent = def.definition;
-			li.appendChild(defText);
-
-			if (def.example) {
-				const ex = document.createElement("div");
-				ex.className = "example";
-				ex.textContent = `"${def.example}"`;
-				li.appendChild(ex);
-			}
-
-			ol.appendChild(li);
-		});
-		meanSection.appendChild(ol);
-		dictSection.appendChild(meanSection);
-	});
-
-	section.appendChild(dictSection);
+	badge.className = "source-badge";
+	badge.textContent = "Online dictionary";
+	section.append(badge, dictionary(data));
 	return section;
 }
 
 // ========== Search ==========
 
+let searchCount = 0;
+
 async function performSearch() {
 	const word = search.value.trim();
 	if (!word) return;
+	const current = ++searchCount;
+	const message = document.querySelector(".message");
+	message.style.display = "none";
 
-	// Reset UI
-	container.innerHTML = "";
-	document.querySelector(".message").style.display = "none";
-
-	// Create placeholders for order: Offline -> Online -> Wikipedia
-	const offlinePlaceholder = document.createElement("div");
-	offlinePlaceholder.id = "result-offline";
-	container.appendChild(offlinePlaceholder);
-
-	const onlinePlaceholder = document.createElement("div");
-	onlinePlaceholder.id = "result-online";
-	container.appendChild(onlinePlaceholder);
-
-	const wikiPlaceholder = document.createElement("div");
-	wikiPlaceholder.id = "result-wiki";
-	container.appendChild(wikiPlaceholder);
-
-	let hasResults = false;
-	const loadingIndicator = document.createElement("div");
-	loadingIndicator.className = "loading";
-	loadingIndicator.textContent = "Searching...";
-	container.appendChild(loadingIndicator); // Append at end
+	const place = {};
+	container.replaceChildren(
+		...["dictionary", "online", "wikipedia"].map((name) => {
+			place[name] = document.createElement("div");
+			return place[name];
+		}),
+	);
+	const loading = document.createElement("div");
+	loading.className = "loading";
+	loading.textContent = "Searching...";
+	container.appendChild(loading);
+	window.scrollTo(0, 0);
 
 	await saveToHistory(word);
+	const wants = (source) => currentSource === "all" || currentSource === source;
+	let found = false;
+	const show = (name, result) => {
+		found = true;
+		place[name].appendChild(result);
+	};
 
-	// Parallel Execution
+	const entry = wants("dictionary") && (await queryWord(word));
+	if (entry) show("dictionary", dictionary(entry));
+
 	const tasks = [];
-
-	// 1. Offline Dictionary
-	if (currentSource === "all" || currentSource === "dictionary") {
+	// In "All", the online dictionary fills in only for words missing offline.
+	if (currentSource === "online" || (currentSource === "all" && !entry)) {
 		tasks.push(
-			queryWord(word).then((resp) => {
-				if (resp && resp.word) {
-					hasResults = true;
-					offlinePlaceholder.innerHTML = ""; // Clear potentially previous content
-					offlinePlaceholder.appendChild(dictionary(resp));
-				}
-			}),
+			queryOnlineDictionary(word).then((r) => r && show("online", onlineDictionaryResult(r))),
 		);
 	}
-
-	// 2. Online Dictionary
-	if (currentSource === "all" || currentSource === "online") {
-		tasks.push(
-			queryOnlineDictionary(word).then((resp) => {
-				if (resp) {
-					hasResults = true;
-					onlinePlaceholder.appendChild(onlineDictionaryResult(resp));
-				}
-			}),
-		);
+	if (wants("wikipedia")) {
+		tasks.push(queryWikipedia(word).then((r) => r && show("wikipedia", wikipediaResult(r))));
 	}
-
-	// 3. Wikipedia
-	if (currentSource === "all" || currentSource === "wikipedia") {
-		tasks.push(
-			queryWikipedia(word).then((resp) => {
-				if (resp) {
-					hasResults = true;
-					wikiPlaceholder.appendChild(wikipediaResult(resp));
-				}
-			}),
-		);
-	}
-
-	// Wait for all to finish to hide loading and check empty state
 	await Promise.allSettled(tasks);
+	loading.remove();
 
-	loadingIndicator.remove();
-
-	if (!hasResults) {
-		document.querySelector(".message").style.display = "flex";
+	if (!found && current === searchCount) {
+		message.style.display = "flex";
 		document.querySelector("#info").hidden = true;
 		document.querySelector("#not-found").hidden = false;
-		document.querySelector(".message > div").textContent =
-			`No results found for "${word}"`;
+		document.querySelector(".message > div").textContent = `Nothing found for "${word}". Check the spelling or your internet.`;
 	}
 }
 
@@ -1363,12 +1276,13 @@ menu.querySelectorAll(".menu-item").forEach((item) => {
 
 search.addEventListener("input", () => {
 	if (search.value.length === 0) {
+		updateRecentSearches();
 		container.innerHTML = "";
 		document.querySelector(".message").style.display = "flex";
 		document.querySelector("#info").hidden = false;
 		document.querySelector("#not-found").hidden = true;
 		document.querySelector(".message > div").textContent =
-			"Look up definitions of any english term.";
+			"Look up any English word.";
 	}
 });
 
