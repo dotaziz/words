@@ -32,6 +32,7 @@
       "height": 700,
       "minWidth": 360,
       "minHeight": 420,
+      "useSavedState": false,
       "resizable": false,
       "maximize": false,
       "icon": "resources/icon.png",
