@@ -250,6 +250,15 @@ async function notifyLookup(word) {
 	performSearch();
 }
 
+/** Some Linux desktops, such as plain GNOME, have nowhere to show a tray icon. */
+async function hasTrayArea() {
+	if (NL_OS !== "Linux") return true;
+	const run = await Neutralino.os.execCommand(
+		"gdbus call --session --dest org.freedesktop.DBus --object-path /org/freedesktop/DBus --method org.freedesktop.DBus.NameHasOwner org.kde.StatusNotifierWatcher",
+	);
+	return run.stdOut.includes("true");
+}
+
 // Setup system tray
 let trayReady = false;
 async function setupTray() {
@@ -270,7 +279,7 @@ async function setupTray() {
 				{ id: "quit", text: "Quit" },
 			],
 		});
-		trayReady = true;
+		trayReady = await hasTrayArea();
 		console.log("✓ Tray icon set successfully");
 	} catch (err) {
 		console.warn("⚠ Tray initialization failed:", err.message);
@@ -1229,7 +1238,10 @@ async function performSearch() {
 
 // ========== Event Listeners ==========
 
-dropdown.addEventListener("click", () => menu.classList.toggle("active"));
+dropdown.addEventListener("click", (e) => {
+	// Choosing an item closes the menu; without this check the same click reopened it.
+	if (!menu.contains(e.target)) menu.classList.toggle("active");
+});
 historyBtn.addEventListener("click", showHistory);
 sidePanelClose.addEventListener("click", closePanel);
 overlay.addEventListener("click", closePanel);
