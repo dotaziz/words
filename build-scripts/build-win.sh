@@ -8,7 +8,7 @@
 # ./build-win.sh
 #
 # Requirements:
-# brew install jq 
+# brew install jq
 #
 # (c)2023-2024 Harald Schneider - marketmix.com
 
@@ -19,9 +19,9 @@ OS=$(uname -s)
 echo
 echo -e "\033[1mNeutralino BuildScript for Windows platform, version ${VERSION}\033[0m"
 
-CONF=./neutralino.config.json
+CONF=../neutralino.config.json
 
-if [ ! -e "./${CONF}" ]; then
+if [ ! -e "${CONF}" ]; then
     echo
     echo -e "\033[31m\033[1mERROR: ${CONF} not found.\033[0m"
     exit 1
@@ -64,12 +64,12 @@ for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
         echo "  Running pre-processor ..."
         . preproc-win.sh
     fi
- 
+
     EXE=./dist/${APP_BINARY}/${APP_BINARY}-win_${APP_ARCH}.exe
     RES=./dist/${APP_BINARY}/resources.neu
     EXT=./dist/${APP_BINARY}/extensions
 
-    echo 
+    echo
     echo -e "\033[1mBuilding App Bundle (${APP_ARCH}):\033[0m"
     echo
     echo "  App Name:      ${APP_NAME}"
@@ -88,7 +88,7 @@ for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
 
     echo "  Creating target folder ..."
     mkdir -p "${APP_DST}"
-    
+
     if [ -e "./${APP_ICON}" ]; then
 
         echo "  Cloning scaffold ..."
@@ -136,5 +136,5 @@ for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
     fi
 done
 
-echo 
+echo
 echo -e "\033[1mAll done.\033[0m"

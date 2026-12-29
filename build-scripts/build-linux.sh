@@ -8,7 +8,7 @@
 # ./build-linux.sh
 #
 # Requirements:
-# brew install jq 
+# brew install jq
 #
 # (c)2023-2024 Harald Schneider - marketmix.com
 
@@ -19,9 +19,9 @@ OS=$(uname -s)
 echo
 echo -e "\033[1mNeutralino BuildScript for Linux platform, version ${VERSION}\033[0m"
 
-CONF=./neutralino.config.json
+CONF=../neutralino.config.json
 
-if [ ! -e "./${CONF}" ]; then
+if [ ! -e "${CONF}" ]; then
     echo
     echo -e "\033[31m\033[1mERROR: ${CONF} not found.\033[0m"
     exit 1
@@ -77,8 +77,10 @@ if [ "$1" != "--test" ]; then
     echo
     echo -e "\033[1mBuilding Neutralino Apps ...\033[0m"
     echo
-    rm -rf "./dist/${APP_BINARY}"
+    rm -rf "../dist/${APP_BINARY}"
+    cd ..
     neu build
+    cd build-scripts
     echo -e "\033[1mDone.\033[0m"
 else
     echo
@@ -87,16 +89,16 @@ fi
 
 for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
 
-    APP_DST=./dist/linux_${APP_ARCH}/${APP_NAME}
+    APP_DST=../dist/linux_${APP_ARCH}/${APP_NAME}
 
     if [ -e "./preproc-linux.sh" ]; then
         echo "  Running pre-processor ..."
         . preproc-linux.sh
     fi
 
-    EXE=./dist/${APP_BINARY}/${APP_BINARY}-linux_${APP_ARCH}
-    RES=./dist/${APP_BINARY}/resources.neu
-    EXT=./dist/${APP_BINARY}/extensions
+    EXE=../dist/${APP_BINARY}/${APP_BINARY}-linux_${APP_ARCH}
+    RES=../dist/${APP_BINARY}/resources.neu
+    EXT=../dist/${APP_BINARY}/extensions
 
     APP_EXEC=${APP_PATH}/${APP_BINARY}-linux_${APP_ARCH}
     chmod +x "${APP_DST}"
@@ -112,12 +114,12 @@ for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
     echo "  Target Folder:      ${APP_DST}"
     echo
 
-    if [ ! -e "./${EXE}" ]; then
+    if [ ! -e "${EXE}" ]; then
         echo -e "\033[31m\033[1m  ERROR: File not found: ${EXE}\033[0m"
         exit 1
     fi
 
-    if [ ! -e "./${RES}" ]; then
+    if [ ! -e "${RES}" ]; then
         echo -e "\033[31m\033[1m  ERROR: Resource file not found: ${RES}\033[0m"
         exit 1
     fi
@@ -125,7 +127,8 @@ for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
     echo "  Cloning scaffold ..."
     mkdir -p "${APP_DST}"
     cp "${APP_SRC}" "${APP_DST}/${APP_NAME}.desktop"
-    cp "${INSTALL_SCRIPT}" "${APP_DST}"
+    cp "${INSTALL_SCRIPT}" "${APP_DST}/install.sh"
+    chmod +x "${APP_DST}/install.sh"
 
     echo "  Copying content:"
     echo "    - Binary File"
@@ -133,14 +136,14 @@ for APP_ARCH in "${APP_ARCH_LIST[@]}"; do
     echo "    - Resources"
     cp "${RES}" "${APP_DST}/"
 
-    if [ -e "./${EXT}" ]; then
+    if [ -e "${EXT}" ]; then
         echo "    - Extensions"
         cp -r "${EXT}" "${APP_DST}/"
     fi
 
-    if [ -e "./${APP_ICON}" ]; then
+    if [ -e "../${APP_ICON}" ]; then
         echo "    - Icon"
-        cp -r "${APP_ICON}" "${APP_DST}/"
+        cp "../${APP_ICON}" "${APP_DST}/icon.png"
     fi
 
     echo "  Processing Desktop File ..."
@@ -191,5 +194,5 @@ echo "  Desktop File:       /usr/share/applications/${APP_NAME}.desktop"
 echo
 echo "You can call ./install.sh to start a quick installation on the target machine."
 
-echo 
+echo
 echo -e "\033[1mAll done.\033[0m"

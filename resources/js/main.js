@@ -65,31 +65,29 @@ async function ensureDatabase() {
 
 			try {
 				// Use curl for download (fetch blocked by CORS on GitHub redirects)
-				const progressFile = `${cwd}/.download-progress`;
-				const downloadCmd = `curl -L "${DB_URL}" -o "${dbFullPath}" --progress-bar 2>&1 | stdbuf -oL tr '\\r' '\\n' | while read line; do echo "$line" | grep -oE '[0-9]+\\.[0-9]' | tail -1 > "${progressFile}"; done`;
+				const downloadCmd = `curl -L "${DB_URL}" -o "${dbFullPath}"`;
 
 				// Start download in background
 				Neutralino.os.execCommand(`${downloadCmd} &`);
 
-				// Monitor progress
+				// Monitor progress by checking file size
+				const expectedSize = 71000000; // ~68MB
 				const checkProgress = async () => {
-					const progressCmd = await Neutralino.os.execCommand(
-						`cat "${progressFile}" 2>/dev/null || echo "0"`,
-					);
-					const progress = parseFloat(progressCmd.stdOut.trim()) || 0;
-					const progressEl = document.getElementById("download-progress");
-					if (progressEl) {
-						progressEl.textContent = `${Math.round(progress)}%`;
-					}
-
-					// Check if file exists and is complete (~68MB)
 					const checkSize = await Neutralino.os.execCommand(
 						`stat -c%s "${dbFullPath}" 2>/dev/null || echo "0"`,
 					);
 					const fileSize = parseInt(checkSize.stdOut.trim()) || 0;
+					const progress = Math.min(
+						100,
+						Math.round((fileSize / expectedSize) * 100),
+					);
 
-					if (fileSize > 70000000) {
-						await Neutralino.os.execCommand(`rm -f "${progressFile}"`);
+					const progressEl = document.getElementById("download-progress");
+					if (progressEl) {
+						progressEl.textContent = `${progress}% (${Math.round(fileSize / 1048576)}MB)`;
+					}
+
+					if (fileSize >= expectedSize) {
 						console.log("✓ Database downloaded successfully");
 						showToast("Database ready!");
 						if (messageText) {
@@ -100,7 +98,7 @@ async function ensureDatabase() {
 					}
 
 					// Keep checking
-					setTimeout(checkProgress, 500);
+					setTimeout(checkProgress, 1000);
 				};
 
 				// Start progress monitoring
@@ -144,10 +142,38 @@ async function setWindowIcon() {
 		const resourcesPath = config.cli?.resourcesPath || "/resources/";
 		const result = await Neutralino.os.execCommand("pwd");
 		const cwd = result.stdOut.trim();
-		const iconPath = `${cwd}${resourcesPath}icon.png`;
 
-		await Neutralino.window.setIcon(iconPath);
-		console.log("✓ Window icon set to:", iconPath);
+		// Try multiple icon locations
+		const iconPaths = [
+			`${cwd}${resourcesPath}icon.png`,
+			`${cwd}/icon.png`,
+			`/usr/share/words/icon.png`,
+		];
+
+		let iconSet = false;
+		for (const iconPath of iconPaths) {
+			try {
+				// Check if file exists
+				const checkCmd = await Neutralino.os.execCommand(
+					`test -f "${iconPath}" && echo "exists" || echo "missing"`,
+				);
+				if (checkCmd.stdOut.trim() === "exists") {
+					await Neutralino.window.setIcon(iconPath);
+					console.log("✓ Window icon set to:", iconPath);
+					iconSet = true;
+					break;
+				}
+			} catch (e) {
+				// Try next path
+			}
+		}
+
+		if (!iconSet) {
+			console.warn(
+				"⚠ Could not set window icon (checked paths:",
+				iconPaths.join(", ") + ")",
+			);
+		}
 	} catch (err) {
 		console.error("✗ Window icon error:", err);
 	}
@@ -345,16 +371,25 @@ Neutralino.events.on("trayMenuItemClicked", async (evt) => {
 				);
 				const selectedText = clipResult.stdOut.trim();
 
+				console.log(selectedText);
+
 				if (selectedText && selectedText.length <= 50) {
 					// Query the definition
 					const result = await queryWord(selectedText);
+					console.dir(result);
 					let definition = "No definition found. Click to search online.";
 
-					if (result && result.definitions && result.definitions.length > 0) {
-						// Get first definition, truncate if too long
-						definition = result.definitions[0].definition;
-						if (definition.length > 200) {
-							definition = definition.substring(0, 197) + "...";
+					if (result && result.meanings && result.meanings.length > 0) {
+						const meanings = result.meanings;
+						// Find first meaning with definitions
+						for (const meaning of meanings) {
+							if (meaning.definitions && meaning.definitions.length > 0) {
+								definition = meaning.definitions[0].definition;
+								if (definition.length > 200) {
+									definition = definition.substring(0, 197) + "...";
+								}
+								break;
+							}
 						}
 					}
 
@@ -367,8 +402,15 @@ Neutralino.events.on("trayMenuItemClicked", async (evt) => {
 
 					// Show notification with definition
 					await Neutralino.os.execCommand(
-						`notify-send -t 8000 "Words: ${safeWord}" "${safeDef}"`,
+						`notify-send -t 8000 "Word: ${safeWord}" "${safeDef}"`,
 					);
+
+					// Show and focus window automatically with the word
+					// await Neutralino.window.show();
+					// await Neutralino.window.focus();
+					// search.value = selectedText;
+					// performSearch();
+					lastLookupWord = null;
 				} else if (selectedText.length > 50) {
 					await Neutralino.os.execCommand(
 						'notify-send -t 2000 "Words Dictionary" "Selected text too long (max 50 chars)"',
@@ -653,13 +695,6 @@ function copyDefinition() {
 	}
 }
 
-function copyScriptPath() {
-	const scriptPath = "~/.local/bin/words-lookup.sh";
-	navigator.clipboard.writeText(scriptPath).then(() => {
-		showToast("Script path copied!");
-	});
-}
-
 // ========== Random Word ==========
 
 async function randomWord() {
@@ -876,25 +911,6 @@ async function showSettings() {
 
 	html +=
 		'<button class="reset-hotkeys-btn" onclick="resetHotkeys()">Reset to Defaults</button>';
-
-	// Global hotkey section
-	html +=
-		'<h4 class="settings-section-title" style="margin-top:25px;">Global Lookup Hotkey</h4>';
-	html +=
-		'<p class="settings-hint">Look up selected text from any app (system-wide).</p>';
-	html += `
-    <div class="global-hotkey-info">
-      <p><strong>Default:</strong> <code>Ctrl+Alt+W</code></p>
-      <p class="small-text">Set up in your system's keyboard settings:</p>
-      <ol class="setup-steps">
-        <li>Open keyboard shortcuts (Settings → Keyboard)</li>
-        <li>Add custom shortcut</li>
-        <li>Command: <code>~/.local/bin/words-lookup.sh</code></li>
-        <li>Set shortcut to <strong>Ctrl+Alt+W</strong></li>
-      </ol>
-      <button class="copy-path-btn" onclick="copyScriptPath()">Copy Script Path</button>
-    </div>
-  `;
 
 	html += "</div>";
 
@@ -1517,112 +1533,13 @@ document.addEventListener("keydown", async (e) => {
 	}
 });
 
-// ========== Global Hotkey Search ==========
-
-async function installLookupScript() {
-	try {
-		const osInfo = await Neutralino.computer.getOSInfo();
-
-		// Check if it's a Linux-based system
-		if (!osInfo.name.toLowerCase().includes("linux")) {
-			return; // Only install on Linux
-		}
-
-		// Check if already installed
-		const checkInstalled = await Neutralino.os.execCommand(
-			`test -f "$HOME/.local/bin/words-lookup.sh" && echo "exists" || echo "missing"`,
-		);
-
-		if (checkInstalled.stdOut.trim() === "exists") {
-			console.log("✓ Global lookup script already installed");
-			return;
-		}
-
-		// Get current working directory
-		const pwdCmd = await Neutralino.os.execCommand("pwd");
-		const cwd = pwdCmd.stdOut.trim();
-
-		// Check if script exists in source location
-		const scriptPath = `${cwd}/scripts/words-lookup.sh`;
-		const checkScript = await Neutralino.os.execCommand(
-			`test -f "${scriptPath}" && echo "exists" || echo "missing"`,
-		);
-
-		if (checkScript.stdOut.trim() !== "exists") {
-			console.warn("⚠ Lookup script not found at:", scriptPath);
-			return;
-		}
-
-		// Create ~/.local/bin if it doesn't exist
-		await Neutralino.os.execCommand(`mkdir -p "$HOME/.local/bin"`);
-
-		// Copy script to ~/.local/bin/
-		await Neutralino.os.execCommand(
-			`cp "${scriptPath}" "$HOME/.local/bin/words-lookup.sh"`,
-		);
-
-		// Make it executable
-		await Neutralino.os.execCommand(
-			`chmod +x "$HOME/.local/bin/words-lookup.sh"`,
-		);
-
-		console.log(
-			"✓ Global lookup script installed to ~/.local/bin/words-lookup.sh",
-		);
-		showToast("Global hotkey script installed! Set up shortcut in Settings.");
-	} catch (err) {
-		console.error("⚠ Could not install lookup script:", err);
-	}
-}
-
-async function checkGlobalSearch() {
-	try {
-		// Check if trigger file exists and read it
-		const checkCmd = await Neutralino.os.execCommand(
-			`test -f "$HOME/.cache/words-search.txt" && cat "$HOME/.cache/words-search.txt" || echo ""`,
-		);
-
-		const searchTerm = checkCmd.stdOut.trim();
-
-		if (searchTerm) {
-			// Delete the trigger file
-			await Neutralino.os.execCommand(`rm -f "$HOME/.cache/words-search.txt"`);
-
-			// Show and focus window
-			await Neutralino.window.show();
-			await Neutralino.window.focus();
-
-			// Perform the search
-			search.value = searchTerm;
-			performSearch();
-
-			console.log(`Global search triggered for: ${searchTerm}`);
-		}
-	} catch (err) {
-		// Silently fail - file doesn't exist or permission issue
-		console.debug("Global search check:", err);
-	}
-}
-
 // Initialize
 async function initializeApp() {
 	// Ensure database is available
 	await ensureDatabase();
 
-	// Auto-install global lookup script (Linux only)
-	await installLookupScript();
-
 	// Initialize app
 	updateRecentSearches();
-
-	// Check for global search trigger
-	await checkGlobalSearch();
-
-	// Also check for global search when window gains focus
-	Neutralino.events.on("windowFocus", checkGlobalSearch);
-
-	// Poll for global search file as backup (every 500ms)
-	setInterval(checkGlobalSearch, 500);
 
 	console.log("Words Dictionary initialized");
 }

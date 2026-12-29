@@ -37,7 +37,7 @@
       "resizable": false,
       "maximize": false,
       "icon": "resources/icon.png",
-      "enableInspector": true,
+      "enableInspector": false,
       "center": true,
       "exitProcessOnClose": false
     }
@@ -49,5 +49,27 @@
     "clientLibrary": "/resources/js/neutralino.js",
     "binaryVersion": "6.4.0",
     "clientVersion": "6.4.0"
+  },
+  "buildScript": {
+    "mac": {
+      "architecture": ["x64", "arm64", "universal"],
+      "minimumOS": "10.13.0",
+      "appName": "Words Dictionary",
+      "appBundleName": "Words",
+      "appIdentifier": "com.dotaziz.words",
+      "appIcon": "build-scripts/icon.icns"
+    },
+    "win": {
+      "architecture": ["x64"],
+      "appName": "Words",
+      "appIcon": "build-scripts/icon.ico"
+    },
+    "linux": {
+      "architecture": ["x64", "arm64", "armhf"],
+      "appName": "Words",
+      "appIcon": "resources/icon.png",
+      "appPath": "/usr/share/words",
+      "appIconPath": "/usr/share/words/icon.png"
+    }
   }
 }

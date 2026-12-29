@@ -6,7 +6,11 @@
   "homepage": "https://github.com/dotaziz/words",
   "scripts": {
     "dev": "npx @neutralinojs/neu run",
-    "build": "rm -rf dist && npx @neutralinojs/neu build --release && mv dist/words/words-linux_x64 dist/words/words && ./scripts/post-build.sh"
+    "build": "rm -rf dist && npx @neutralinojs/neu build --release && mv dist/words/words-linux_x64 dist/words/words && ./scripts/post-build.sh",
+    "build:linux": "cd build-scripts && ./build-linux.sh",
+    "build:mac": "cd build-scripts && ./build-mac.sh",
+    "build:win": "cd build-scripts && ./build-win.sh",
+    "build:all": "npm run build:linux && npm run build:mac && npm run build:win"
   },
   "keywords": [
     "dictionary",
